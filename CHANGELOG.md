@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.3.1
+
+- Neue Erinnerung „Temperatur zu niedrig“: unter 36,5 °C nach 30 min erneut messen (einstellbar)
+
 ## 1.3.0
 
 - Jeder Eintrag merkt sich, wer ihn wann angelegt und zuletzt geändert hat; sichtbar per Tooltip (Maus) oder langem Drücken (Handy). Einträge per Sprachbefehl erscheinen als „Sprachbefehl“

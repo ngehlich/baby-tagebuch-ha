@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.3.0 – Offline-App */
+/* Baby-Tagebuch 1.3.1 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -226,7 +226,7 @@ function sevEvent(e){
   return null; }
 
 /* ===== Erinnerungen ===== */
-const REM_DEF = {targets:[], meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}};
+const REM_DEF = {targets:[], meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}, templow:{on:true,below:36.5,min:30}};
 function remCfg(){ const v = S.rem||{}, o = {}; for(const [k,d] of Object.entries(REM_DEF)) o[k] = Array.isArray(d) ? (Array.isArray(v[k])?v[k]:d) : Object.assign({}, d, v[k]||{}); return o; }
 function afterHM(hm){ const [h,m] = String(hm||"0:0").split(":").map(Number), d = new Date(); return d.getHours()*60+d.getMinutes() >= (h||0)*60+(m||0); }
 function dueReminders(){ const c = remCfg(), now = Date.now(), out = [];
@@ -236,7 +236,9 @@ function dueReminders(){ const c = remCfg(), now = Date.now(), out = [];
   if(c.daily.on && afterHM(c.daily.time)){ const d = S.daily[dayKey(now)]||{}, f = S.dailyItems.filter(i=>!d[i]); if(f.length) out.push("💊 Heute noch nicht abgehakt: "+f.map(esc).join(", ")); }
   if(c.wet.on && afterHM(c.wet.time)){ const ad = ageDays(now), soll = num(c.wet.min)??6;
     if(ad!=null && ad >= (num(c.wet.fromDay)??5)){ const w = evsOf("diaper", now-864e5).filter(e=>e.wet).length; if(w<soll) out.push("💧 Erst "+w+" nasse Windel"+(w===1?"":"n")+" in 24 h (Richtwert mind. "+soll+")"); } }
-  if(c.temp.on){ const t = lastOf("temp"); if(t && num(t.c)>=(num(c.temp.from)??37.6)){ const s = now-t.start; if(s >= (num(c.temp.min)??60)*6e4 && s < 6*36e5) out.push("🌡️ Temperatur war "+String(t.c).replace(".",",")+" °C um "+fmtT(t.start)+" – bitte erneut messen"); } }
+  const t = lastOf("temp"), tc = t ? num(t.c) : null, ts = t ? now-t.start : 0, tt = t ? String(t.c).replace(".",",")+" °C um "+fmtT(t.start) : "";
+  if(c.temp.on && tc!=null && tc>=(num(c.temp.from)??37.6) && ts >= (num(c.temp.min)??60)*6e4 && ts < 6*36e5) out.push("🌡️ Temperatur war "+tt+" – bitte erneut messen");
+  if(c.templow.on && tc!=null && tc>0 && tc<(num(c.templow.below)??36.5) && ts >= (num(c.templow.min)??30)*6e4 && ts < 6*36e5) out.push("🥶 Temperatur war zu niedrig ("+tt+") – Baby warm halten und erneut messen");
   return out; }
 function remHint(){ const d = dueReminders(); return d.length ? `<div class="sevbox sev-o">${d.map(x=>`<div>${x}</div>`).join("")}</div>` : ""; }
 let REM_TARGETS = null, REM_SENT = null;
@@ -255,6 +257,7 @@ function remCard(){ const c = remCfg();
   ${row("rDaily",c.daily.on,`Tägliche Gaben um ${inp("rDailyT",c.daily.time,96,"time")}, falls nicht abgehakt`,"z. B. Vitamin D – täglich im 1. Lebensjahr (DGKJ)")}
   ${row("rWet",c.wet.on,`Weniger als ${inp("rWetMin",c.wet.min,44)} nasse Windeln in 24 h, ab Tag ${inp("rWetDay",c.wet.fromDay,44)}, Prüfung um ${inp("rWetT",c.wet.time,96,"time")}`,"Startwert: ab Tag 5 mind. 6 nasse Windeln (AAP, La Leche Liga)")}
   ${row("rTemp",c.temp.on,`Temperatur ab ${inp("rTempC",String(c.temp.from).replace(".",","),56)} °C nach ${inp("rTempMin",c.temp.min,48)} min erneut messen`,"Startwert: ab 37,6 °C erhöht, Kontrolle nach 30–60 min")}
+  ${row("rTempLow",c.templow.on,`Temperatur unter ${inp("rTempLowC",String(c.templow.below).replace(".",","),56)} °C nach ${inp("rTempLowMin",c.templow.min,48)} min erneut messen`,"Startwert: unter 36,5 °C zu niedrig (WHO), Kontrolle nach 30 min")}
   <div class="row" style="margin-top:12px"><button class="b pri" onclick="saveRem()">Speichern</button><button class="b sm" style="flex:0 0 auto" onclick="testPush()">Test-Push</button><button class="b sm" style="flex:0 0 auto" onclick="resetRem()">Startwerte</button></div>
   <div class="mute" id="remSent" style="margin-top:8px"></div>
   <p class="mute">Home Assistant verschickt die Erinnerungen auch, wenn die App geschlossen ist – pro Anlass einmal. Hinweise ersetzen keine ärztliche Beurteilung.</p></div>`; }
@@ -268,7 +271,8 @@ function saveRem(){ const v = id => document.getElementById(id), n = (id,d) => n
     meal:{on:on("rMeal"), h:n("rMealH",3)}, feedlong:{on:on("rFeed"), min:n("rFeedMin",45)},
     daily:{on:on("rDaily"), time:v("rDailyT").value||"10:00"},
     wet:{on:on("rWet"), min:n("rWetMin",6), fromDay:n("rWetDay",5), time:v("rWetT").value||"20:00"},
-    temp:{on:on("rTemp"), from:n("rTempC",37.6), min:n("rTempMin",60)}};
+    temp:{on:on("rTemp"), from:n("rTempC",37.6), min:n("rTempMin",60)},
+    templow:{on:on("rTempLow"), below:n("rTempLowC",36.5), min:n("rTempLowMin",30)}};
   save(); render(); toast("Erinnerungen gespeichert"); }
 function resetRem(){ if(!confirm("Erinnerungen auf Startwerte zurücksetzen? Die gewählten Handys bleiben.")) return; const t = remCfg().targets; S.rem = JSON.parse(JSON.stringify(REM_DEF)); S.rem.targets = t; save(); render(); }
 async function testPush(){ const api = window.__babyApi, sel = [...document.querySelectorAll(".remT:checked")].map(x=>x.value);

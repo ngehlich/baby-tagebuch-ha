@@ -20,7 +20,7 @@ Eine Baby-Tagebuch-App als eigener Menüpunkt in Home Assistant. Die Daten liege
 
 - **Wer hat's eingetragen?** Tooltip (Maus) oder langes Drücken (Handy) auf einen Eintrag zeigt, wer ihn wann angelegt und geändert hat.
 - **Reaktionen:** im selben Menü ein Emoji wählen; es erscheint unten rechts am Eintrag.
-- **Erinnerungen per Push** über die Home-Assistant-App (*Mehr → Erinnerungen*): Mahlzeit fällig, Still-Timer vergessen, tägliche Gaben, wenig nasse Windeln, Temperatur nachmessen. Startwerte nach gängigen Empfehlungen (AAP, WHO, DGKJ), alle einstellbar. Home Assistant prüft jede Minute und schickt jede Erinnerung pro Anlass einmal.
+- **Erinnerungen per Push** über die Home-Assistant-App (*Mehr → Erinnerungen*): Mahlzeit fällig, Still-Timer vergessen, tägliche Gaben, wenig nasse Windeln, Temperatur nachmessen (zu hoch oder zu niedrig). Startwerte nach gängigen Empfehlungen (AAP, WHO, DGKJ), alle einstellbar. Home Assistant prüft jede Minute und schickt jede Erinnerung pro Anlass einmal.
 - **Warnfarben:** gelb/orange/rot mit Begründung für Temperatur, Gewichtsverlust nach der Geburt, Perzentilen außerhalb P10–P90 bzw. P3–P97, Mahlzeiten und nasse Windeln in 24 h, auffällige Stuhlfarbe. Richtwerte, keine Diagnose.
 
 ## Entwicklung

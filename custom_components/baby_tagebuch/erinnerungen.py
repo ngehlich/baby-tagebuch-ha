@@ -10,6 +10,7 @@ Startwerte nach gängigen Empfehlungen (AAP, DGKJ, WHO), in der App änderbar:
 - Tägliche Gaben (z. B. Vitamin D): um 10:00, falls noch nicht abgehakt
 - Nasse Windeln: ab Lebenstag 5 weniger als 6 in 24 h, geprüft um 20:00
 - Temperatur: ab 37,6 °C nach 60 min erneut messen
+- Temperatur zu niedrig: unter 36,5 °C nach 30 min erneut messen
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "daily": {"on": True, "time": "10:00"},
     "wet": {"on": True, "min": 6, "fromDay": 5, "time": "20:00"},
     "temp": {"on": True, "from": 37.6, "min": 60},
+    "templow": {"on": True, "below": 36.5, "min": 30},
 }
 MAX_LATE_MS = 6 * 3600 * 1000  # ältere Anlässe nicht mehr nachträglich melden
 
@@ -130,14 +132,18 @@ def faellig(records: dict[str, Any], now_ms: float, now: datetime) -> list[tuple
                 out.append((f"wet:{day}", f"Erst {wet} nasse Windel{'n' if wet != 1 else ''} in 24 h (Richtwert mind. {soll}). Auf ausreichendes Trinken achten – bei Sorge Hebamme oder Kinderarzt fragen."))
 
     # 5) Temperatur nachmessen
-    c = cfg["temp"]
     temps = sorted((e for e in evs if e.get("type") == "temp" and e.get("c") is not None), key=lambda e: e.get("start", 0))
-    if c.get("on") and temps:
+    if temps:
         t = temps[-1]
         wert = _num(t.get("c"), 0)
         seit = now_ms - t.get("start", now_ms)
-        if wert >= _num(c.get("from"), 37.6) and _num(c.get("min"), 60) * 60e3 <= seit < MAX_LATE_MS:
-            out.append((f"temp:{t.get('id')}", f"Temperatur war {str(wert).replace('.', ',')} °C um {_uhr(t['start'])} Uhr – bitte erneut messen."))
+        txt = f"{str(wert).replace('.', ',')} °C um {_uhr(t['start'])} Uhr"
+        c = cfg["temp"]
+        if c.get("on") and wert >= _num(c.get("from"), 37.6) and _num(c.get("min"), 60) * 60e3 <= seit < MAX_LATE_MS:
+            out.append((f"temp:{t.get('id')}", f"Temperatur war {txt} – bitte erneut messen."))
+        c = cfg["templow"]
+        if c.get("on") and 0 < wert < _num(c.get("below"), 36.5) and _num(c.get("min"), 30) * 60e3 <= seit < MAX_LATE_MS:
+            out.append((f"templow:{t.get('id')}", f"Temperatur war zu niedrig ({txt}) – Baby warm halten und erneut messen."))
     return out
 
 
