@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.3.1 – Offline-App */
+/* Baby-Tagebuch 1.3.2 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -101,7 +101,7 @@ async function sync(){
     if(res.me && (!SY.me || SY.me.id!==res.me.id || SY.me.n!==res.me.n)){ SY.me = res.me; changed = true; }
     SY.meta = SY.meta || {};
     for(const [k,r] of Object.entries(res.records||{})){
-      if(r.d) delete SY.meta[k]; else { const m = {u:r.u}; if(r.by) m.by=r.by; if(r.cb) m.cb=r.cb; if(r.ct) m.ct=r.ct; if(JSON.stringify(SY.meta[k])!==JSON.stringify(m)){ SY.meta[k]=m; changed = true; } }
+      if(r.d) delete SY.meta[k]; else { const m = {u:r.u}; if(r.by) m.by=r.by; if(r.cb) m.cb=r.cb; if(r.ct) m.ct=r.ct; if(r.h) m.h=r.h; if(JSON.stringify(SY.meta[k])!==JSON.stringify(m)){ SY.meta[k]=m; changed = true; } }
       if(SY.pending[k]) continue;
       if(r.d){ if(k in SY.base){ delete SY.base[k]; applyRec(k, null); changed = true; } }
       else { const j = JSON.stringify(r.v); if(SY.base[k] !== j){ SY.base[k] = j; applyRec(k, JSON.parse(j)); changed = true; } }
@@ -169,6 +169,11 @@ function metaLines(k){ const m = (SY.meta||{})[k], p = SY.pending[k], me = SY.me
   if(p) L.push([m?"Geändert von":"Eingetragen von", (me||"diesem Gerät")+" – noch nicht abgeglichen", p.u]);
   if(!L.length) L.push(["Eingetragen von", "unbekannt", null]);
   return L; }
+function dailySummary(v){ const done = v ? S.dailyItems.filter(i=>v[i]) : []; const nicht = S.dailyItems.filter(i=>!(v&&v[i]));
+  return [...done.map(i=>esc(i)+" ✓"), ...nicht.map(i=>esc(i)+" ✗")].join(", "); }
+function histLines(k){ const m = (SY.meta||{})[k]; if(!m || !m.h || !m.h.length) return "";
+  const rows = [...m.h, {by:m.by, u:m.u, v: k.startsWith("d:") ? S.daily[k.slice(2)] : undefined, cur:true}];
+  return rows.map(x=>`<div style="margin-top:3px">${when(x.u)} · <b>${esc(x.by||"unbekannt")}</b>${x.d?" · gelöscht":k.startsWith("d:")?" · "+dailySummary(x.v):x.cur?"":" · geändert"}${x.cur?" <span class='mute'>(aktuell)</span>":""}</div>`).join(""); }
 function metaTitle(k){ return metaLines(k).map(([a,b,t])=>a+" "+b+(t?" · "+when(t):"")).join("\n"); }
 function mk(k){ return `data-k="${esc(k)}" title="${esc(metaTitle(k))}"`; }
 function rxBubble(eid){ const m = S.rx && S.rx[eid]; const vals = m ? Object.values(m) : []; if(!vals.length) return "";
@@ -185,20 +190,27 @@ function entryMenu(k){
   let h = `<h3 style="margin-bottom:4px">${title}</h3>`;
   if(e) h += `<div class="mute" style="margin-bottom:6px">${when(e.start)}</div>`;
   h += metaLines(k).map(([a,b,t])=>`<div class="meta"><span class="mute">${a}</span><br><b>${esc(b)}</b>${t?" · "+when(t):""}</div>`).join("");
+  const hl = histLines(k); if(hl) h += `<div class="meta"><span class="mute">Änderungen</span>${hl}</div>`;
   if(e){ const m = S.rx && S.rx[eid], mine = SY.me && m && m[SY.me.id];
     h += `<div class="rxbar">${RX.map(x=>`<button class="${mine&&mine.e===x?"on":""}" onclick="setRx('${eid}','${x}')">${x}</button>`).join("")}</div>`;
     if(m && Object.keys(m).length) h += `<div class="mute">${Object.values(m).map(v=>esc(v.n)+" "+v.e).join(" · ")}</div>`;
     h += `<div class="row" style="margin-top:14px"><button class="b" onclick="closeSheet()">Schließen</button><button class="b pri" onclick="closeSheet();sheetEdit('${eid}')">Bearbeiten</button></div>`;
   } else h += `<div class="row" style="margin-top:14px"><button class="b" onclick="closeSheet()">Schließen</button></div>`;
   openSheet(h); }
-let lpT = null, lpFired = false, lpXY = null;
+let lpT = null, lpFired = false, lpXY = null, lpUntil = 0;
+function openPressMenu(k){ lpFired = true; lpUntil = Date.now() + 900; entryMenu(k); }
 function setupPress(){ const m = document.getElementById("main");
   m.addEventListener("pointerdown", ev=>{ const el = ev.target.closest("[data-k]"); if(!el) return; lpFired = false; lpXY = [ev.clientX, ev.clientY]; clearTimeout(lpT);
-    lpT = setTimeout(()=>{ lpFired = true; try{ navigator.vibrate && navigator.vibrate(15); }catch(e){} entryMenu(el.dataset.k); }, 500); });
+    lpT = setTimeout(()=>{ try{ navigator.vibrate && navigator.vibrate(15); }catch(e){} openPressMenu(el.dataset.k); }, 500); });
   ["pointerup","pointercancel","pointerleave"].forEach(t=>m.addEventListener(t, ()=>clearTimeout(lpT)));
   m.addEventListener("pointermove", ev=>{ if(lpXY && Math.hypot(ev.clientX-lpXY[0], ev.clientY-lpXY[1]) > 10) clearTimeout(lpT); });
-  m.addEventListener("click", ev=>{ if(lpFired){ ev.stopPropagation(); ev.preventDefault(); lpFired = false; } }, true);
-  m.addEventListener("contextmenu", ev=>{ const el = ev.target.closest("[data-k]"); if(!el) return; ev.preventDefault(); clearTimeout(lpT); lpFired = false; entryMenu(el.dataset.k); }); }
+  // Nach langem Drücken den folgenden Tipp/Klick verwerfen – sonst würde z. B. ein Häkchen umgeschaltet
+  const swallow = ev=>{ if(lpFired || Date.now() < lpUntil){ ev.stopPropagation(); ev.preventDefault(); lpFired = false; } };
+  m.addEventListener("click", swallow, true);
+  m.addEventListener("change", ev=>{ if(Date.now() < lpUntil){ ev.stopPropagation(); ev.preventDefault(); render(); } }, true);
+  m.addEventListener("contextmenu", ev=>{ const el = ev.target.closest("[data-k]"); if(!el) return; ev.preventDefault(); clearTimeout(lpT);
+    if(lpFired || Date.now() < lpUntil){ lpUntil = Date.now() + 900; return; }  // Android: Kontextmenü kommt nach unserem Timer
+    openPressMenu(el.dataset.k); }); }
 
 /* ===== Auffällige Werte (gelb/orange/rot) ===== */
 const sv = (s, why) => s ? {s, why} : null;
@@ -510,7 +522,10 @@ function vHeute(){
 function dailyCard(){ const k=dayKey(Date.now()); const d=S.daily[k]||{};
   if(!S.dailyItems.length) return "";
   return `<div class="card" ${mk("d:"+k)}><h2>HEUTE GEGEBEN</h2>${S.dailyItems.map((it,i)=>`<label style="display:flex;align-items:center;gap:10px;font-size:16px;color:var(--ink);margin:6px 0"><input type="checkbox" ${d[it]?"checked":""} onchange="tickDaily(${i},this.checked)"> ${esc(it)}${d[it]?` <span class="mute">${fmtT(d[it])}</span>`:""}</label>`).join("")}</div>`; }
-function tickDaily(i,on){ const k=dayKey(Date.now()); S.daily[k]=S.daily[k]||{}; const it=S.dailyItems[i]; if(on) S.daily[k][it]=Date.now(); else delete S.daily[k][it]; save(); render(); }
+function tickDaily(i,on){ const k=dayKey(Date.now()); S.daily[k]=S.daily[k]||{}; const it=S.dailyItems[i];
+  if(!on && S.daily[k][it]){ const m=(SY.meta||{})["d:"+k];
+    if(!confirm(it+" (abgehakt um "+fmtT(S.daily[k][it])+(m&&m.by?" von "+m.by:"")+") wirklich wieder als nicht gegeben markieren?")){ render(); return; } }
+  if(on) S.daily[k][it]=Date.now(); else delete S.daily[k][it]; save(); render(); }
 function sleepSec(from,to){ let t=0; for(const e of S.events) if(e.type==="sleep"&&e.end){ const a=Math.max(e.start,from), b=Math.min(e.end,to); if(b>a) t+=b-a; }
   if(S.active.sleep){ const a=Math.max(S.active.sleep,from); if(to>a) t+=to-a; } return t; }
 function avgIntervalMs(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=from).map(e=>e.start);

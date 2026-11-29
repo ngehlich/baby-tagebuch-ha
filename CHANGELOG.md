@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.3.2
+
+- Behoben: Langes Drücken auf „Heute gegeben“ konnte auf Android zusätzlich das Häkchen umschalten (Kontextmenü hob den Klick-Schutz auf)
+- Häkchen entfernen nur noch mit Rückfrage (zeigt, wer wann abgehakt hat)
+- Änderungshistorie je Eintrag (letzte 10 Änderungen: wer, wann; bei Tagesgaben auch der Stand) im Info-Menü
+
 ## 1.3.1
 
 - Neue Erinnerung „Temperatur zu niedrig“: unter 36,5 °C nach 30 min erneut messen (einstellbar)

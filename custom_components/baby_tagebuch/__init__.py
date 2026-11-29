@@ -37,7 +37,7 @@ from .stillen import async_register_services
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"
@@ -48,6 +48,7 @@ SIGNAL = f"{DOMAIN}_changed"
 REGISTERED = f"{DOMAIN}_registered"
 REMINDER = f"{DOMAIN}_erinnerungen"
 MAX_BATCH = 1000
+HIST_MAX = 10
 
 
 class BabyStore:
@@ -96,6 +97,16 @@ class BabyStore:
                 rec["cb"], rec["ct"] = cur["cb"], cur.get("ct")
             elif (cur is None or cur.get("d")) and who and not ch.get("d"):
                 rec["cb"], rec["ct"] = who["n"], ch["u"]
+            if cur is not None and not key.startswith("x:"):
+                # kurze Änderungshistorie (wer/wann; bei Tagesgaben auch der Stand)
+                alt: dict[str, Any] = {"u": cur.get("u")}
+                if cur.get("by"):
+                    alt["by"] = cur["by"]
+                if cur.get("d"):
+                    alt["d"] = True
+                elif key.startswith("d:"):
+                    alt["v"] = cur.get("v")
+                rec["h"] = [*cur.get("h", []), alt][-HIST_MAX:]
             if ch.get("d"):
                 rec["d"] = True
             else:
