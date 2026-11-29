@@ -1,0 +1,19 @@
+
+<header>
+  <h1 id="hTitle">Baby</h1>
+  <span class="saved" id="savedMark"></span>
+  <button class="iconbtn" id="undoBtn" onclick="undo()" disabled style="opacity:.35">↶</button>
+  <button class="iconbtn" id="nightBtn" title="Nachtmodus">🌙</button>
+</header>
+<main id="main"></main>
+<nav id="nav">
+  <button data-v="heute"><span>🏠</span>Heute</button>
+  <button data-v="verlauf"><span>📋</span>Verlauf</button>
+  <button data-v="wachstum"><span>📈</span>Wachstum</button>
+  <button data-v="statistik"><span>📊</span>Statistik</button>
+  <button data-v="mehr"><span>⚙️</span>Mehr</button>
+</nav>
+<div class="sheet-bg" id="sheetBg"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+<input type="file" id="importFile" accept="application/json,.json" style="display:none">
+

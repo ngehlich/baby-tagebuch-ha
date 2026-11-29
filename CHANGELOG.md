@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.3.0
+
+- Jeder Eintrag merkt sich, wer ihn wann angelegt und zuletzt geändert hat; sichtbar per Tooltip (Maus) oder langem Drücken (Handy). Einträge per Sprachbefehl erscheinen als „Sprachbefehl“
+- Reaktionen im Verlauf: langes Drücken oder Rechtsklick → Emoji; angezeigt unten rechts am Eintrag wie bei WhatsApp
+- Erinnerungen per Push über die Home-Assistant-App, einstellbar unter *Mehr*: Mahlzeit fällig (3 h), Still-Timer vergessen (45 min), tägliche Gaben (10:00), wenig nasse Windeln (< 6 ab Tag 5, Prüfung 20:00), Temperatur nachmessen (ab 37,6 °C nach 60 min); mit Test-Push
+- Auffällige Werte farbig (gelb/orange/rot) mit Begründung: Temperatur, Gewichtsverlust, Perzentilen, Mahlzeiten und nasse Windeln in 24 h, Stuhlfarbe, sehr lange Mahlzeiten
+- App-Quellen liegen jetzt unter `src/`, gebaut wird mit `python3 tools/build.py`
+
 ## 1.2.0
 
 - Still-Timer per Sprachassistent/Automation steuerbar: neue Aktionen `baby_tagebuch.stillen_starten` (Seite links/rechts/nächste), `stillen_wechseln`, `stillen_beenden` und `stillen_umschalten`

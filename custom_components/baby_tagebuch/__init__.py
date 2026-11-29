@@ -31,12 +31,13 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
+from .erinnerungen import Erinnerungen, async_senden, ziele
 from .stillen import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"
@@ -45,6 +46,7 @@ PANEL_JS = f"{STATIC_BASE}/baby-tagebuch-panel.js"
 APP_PATH = f"{STATIC_BASE}/app/index.html"
 SIGNAL = f"{DOMAIN}_changed"
 REGISTERED = f"{DOMAIN}_registered"
+REMINDER = f"{DOMAIN}_erinnerungen"
 MAX_BATCH = 1000
 
 
@@ -58,18 +60,26 @@ class BabyStore:
         self.lock = asyncio.Lock()
         self.rev = 0
         self.records: dict[str, dict[str, Any]] = {}
+        self.sent: dict[str, dict[str, Any]] = {}  # verschickte Erinnerungen (nur Server)
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
         if data:
             self.rev = int(data.get("rev", 0))
             self.records = data.get("records", {})
+            self.sent = data.get("sent", {})
 
     async def async_save(self) -> None:
-        await self._store.async_save({"rev": self.rev, "records": self.records})
+        await self._store.async_save({"rev": self.rev, "records": self.records, "sent": self.sent})
 
-    def apply(self, changes: list[dict[str, Any]]) -> tuple[bool, set[str]]:
-        """Übernimmt Änderungen; liefert (geändert, abgelehnte Schlüssel)."""
+    def apply(
+        self, changes: list[dict[str, Any]], who: dict[str, str] | None = None
+    ) -> tuple[bool, set[str]]:
+        """Übernimmt Änderungen; liefert (geändert, abgelehnte Schlüssel).
+
+        `who` ({"id", "n"}) wird als Bearbeiter gestempelt: `by`/`bid` bei jeder
+        Änderung, `cb`/`ct` (erstellt von/um) beim ersten Anlegen.
+        """
         changed = False
         rejected: set[str] = set()
         for ch in changes:
@@ -80,6 +90,12 @@ class BabyStore:
                 continue
             self.rev += 1
             rec: dict[str, Any] = {"u": ch["u"], "r": self.rev}
+            if who:
+                rec["by"], rec["bid"] = who["n"], who["id"]
+            if cur is not None and not cur.get("d") and "cb" in cur:
+                rec["cb"], rec["ct"] = cur["cb"], cur.get("ct")
+            elif (cur is None or cur.get("d")) and who and not ch.get("d"):
+                rec["cb"], rec["ct"] = who["n"], ch["u"]
             if ch.get("d"):
                 rec["d"] = True
             else:
@@ -89,15 +105,21 @@ class BabyStore:
         return changed, rejected
 
 
+def who_from_user(user: Any) -> dict[str, str] | None:
+    if user is None:
+        return None
+    return {"id": user.id, "n": user.name or "Unbekannt"}
+
+
 async def async_sync(
-    hass: HomeAssistant, since: int, changes: list[dict[str, Any]]
+    hass: HomeAssistant, since: int, changes: list[dict[str, Any]], who: dict[str, str] | None = None
 ) -> dict[str, Any] | None:
     """Änderungen annehmen und alles seit `since` zurückgeben (None = nicht geladen)."""
     store: BabyStore | None = hass.data.get(DOMAIN)
     if store is None:
         return None
     async with store.lock:
-        changed, rejected = store.apply(changes)
+        changed, rejected = store.apply(changes, who)
         if changed:
             await store.async_save()
         full = False
@@ -108,7 +130,7 @@ async def async_sync(
         rev = store.rev
     if changed:
         async_dispatcher_send(hass, SIGNAL, rev)
-    return {"rev": rev, "records": out, "reset": full}
+    return {"rev": rev, "records": out, "reset": full, "me": who}
 
 
 def app_url(hass: HomeAssistant) -> str | None:
@@ -144,11 +166,38 @@ async def ws_sync(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Abgleich über die WebSocket-Verbindung des Panels."""
-    result = await async_sync(hass, msg["since"], msg["changes"])
+    result = await async_sync(hass, msg["since"], msg["changes"], who_from_user(connection.user))
     if result is None:
         connection.send_error(msg["id"], "not_loaded", "Baby-Tagebuch ist nicht eingerichtet")
         return
     connection.send_result(msg["id"], result)
+
+
+async def async_cmd(hass: HomeAssistant, cmd: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Befehle für die Einstellungen (Push-Ziele, Test-Push)."""
+    store: BabyStore | None = hass.data.get(DOMAIN)
+    if cmd == "targets":
+        sent = sorted(((k, v) for k, v in (store.sent if store else {}).items()), key=lambda kv: -kv[1].get("t", 0))[:5]
+        return {"targets": ziele(hass), "sent": [{"k": k, "t": v.get("t"), "msg": v.get("msg"), "n": v.get("n")} for k, v in sent]}
+    if cmd == "test_push":
+        n = await async_senden(hass, data.get("targets") or [], "test:0",
+                               "Test: So sehen die Erinnerungen vom Baby-Tagebuch aus.")
+        return {"sent": n}
+    raise ValueError(cmd)
+
+
+CMD_SCHEMA = {
+    vol.Required("cmd"): vol.In(["targets", "test_push"]),
+    vol.Optional("targets", default=[]): vol.All([str], vol.Length(max=20)),
+}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "baby_tagebuch/cmd", **CMD_SCHEMA})
+@websocket_api.async_response
+async def ws_cmd(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    connection.send_result(msg["id"], await async_cmd(hass, msg["cmd"], msg))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "baby_tagebuch/info"})
@@ -170,10 +219,22 @@ class SyncView(HomeAssistantView):
     @RequestDataValidator(vol.Schema(SYNC_FIELDS))
     async def post(self, request: web.Request, data: dict[str, Any]) -> web.Response:
         hass: HomeAssistant = request.app[KEY_HASS]
-        result = await async_sync(hass, data["since"], data["changes"])
+        result = await async_sync(hass, data["since"], data["changes"], who_from_user(request.get("hass_user")))
         if result is None:
             return self.json_message("Baby-Tagebuch ist nicht eingerichtet", status_code=503)
         return self.json(result)
+
+
+class CmdView(HomeAssistantView):
+    """Befehle für die Offline-App (Push-Ziele, Test-Push)."""
+
+    url = "/api/baby_tagebuch/cmd"
+    name = "api:baby_tagebuch:cmd"
+    requires_auth = True
+
+    @RequestDataValidator(vol.Schema(CMD_SCHEMA))
+    async def post(self, request: web.Request, data: dict[str, Any]) -> web.Response:
+        return self.json(await async_cmd(request.app[KEY_HASS], data["cmd"], data))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "baby_tagebuch/subscribe"})
@@ -201,6 +262,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             [StaticPathConfig(STATIC_BASE, str(STATIC_DIR), False)]
         )
         hass.http.register_view(SyncView())
+        hass.http.register_view(CmdView())
+        websocket_api.async_register_command(hass, ws_cmd)
         websocket_api.async_register_command(hass, ws_sync)
         websocket_api.async_register_command(hass, ws_subscribe)
         websocket_api.async_register_command(hass, ws_info)
@@ -218,11 +281,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=False,
         config={},
     )
+    erinnerungen = Erinnerungen(hass, store)
+    erinnerungen.start()
+    hass.data[REMINDER] = erinnerungen
     _LOGGER.debug("Baby-Tagebuch geladen: %s Datensätze", len(store.records))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
+    if (erinnerungen := hass.data.pop(REMINDER, None)) is not None:
+        erinnerungen.stop()
     hass.data.pop(DOMAIN, None)
     return True

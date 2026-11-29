@@ -39,15 +39,15 @@
       .finally(() => { refreshing = null; });
     return refreshing;
   }
-  async function apiSync(payload, retried) {
+  async function apiPost(path, payload, retried) {
     if (exchanging) await exchanging.catch(() => {});
     if (!auth) { loginNeeded = true; throw authError(); }
     if (!auth.access_token || Date.now() > (auth.expires || 0) - 60000) await refresh();
-    const r = await fetchT(BASE + "/api/baby_tagebuch/sync", { method: "POST",
+    const r = await fetchT(BASE + path, { method: "POST",
       headers: { "Authorization": "Bearer " + auth.access_token, "Content-Type": "application/json" },
       body: JSON.stringify(payload) }, 20000);
     if (r.status === 401) {
-      if (!retried) { auth.expires = 0; return apiSync(payload, true); }
+      if (!retried) { auth.expires = 0; return apiPost(path, payload, true); }
       auth = null; store(); loginNeeded = true; throw authError();
     }
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -55,6 +55,8 @@
     loginNeeded = false;
     return res;
   }
+  const apiSync = (p) => apiPost("/api/baby_tagebuch/sync", p);
+  const apiCall = (cmd, d) => apiPost("/api/baby_tagebuch/cmd", Object.assign({ cmd: cmd }, d || {}));
   function login() {
     if (navigator.onLine === false) { alert("Zum Anmelden ist eine Internetverbindung nötig. Eintragen geht trotzdem, es wird später abgeglichen."); return; }
     const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -101,7 +103,7 @@
     kind: "pwa",
     ready: () => !!auth || !!exchanging,
     needsLogin: () => loginNeeded && !exchanging,
-    login: login, logout: logout, useToken: useToken, sync: apiSync, poll: 15000,
+    login: login, logout: logout, useToken: useToken, sync: apiSync, call: apiCall, poll: 15000,
   };
 
   // Service Worker: App-Dateien auf dem Gerät halten, damit sie ohne Netz startet

@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.2.0 – Offline-App */
+/* Baby-Tagebuch 1.3.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -13,12 +13,12 @@ const VOIGT_MAX_SSW = 39;
 const KEY = window.__babyKey || "babyTagebuch.ha.v1", OLDKEY = "babyTagebuch.v1";
 const DEF = () => ({child:{name:"",sex:"",birth:"",gaW:40,gaD:0,bw:"",bl:"",bhc:""},
   events:[], active:{feed:null,sleep:null}, daily:{}, dailyItems:["Vitamin D"],
-  uDone:{}, settings:{night:false}, lastExport:0, created:Date.now()});
-let S, SY = {base:{}, pending:{}, rev:0, undo:[]};
+  uDone:{}, rx:{}, rem:null, settings:{night:false}, lastExport:0, created:Date.now()});
+let S, SY = {base:{}, pending:{}, rev:0, undo:[], meta:{}, me:null};
 let storageWarn = false;
 function load(){
   try{ const raw = localStorage.getItem(KEY);
-    if(raw){ const d = JSON.parse(raw); S = Object.assign(DEF(), d.S||{}); SY = Object.assign({base:{},pending:{},rev:0,undo:[]}, d.SY||{}); }
+    if(raw){ const d = JSON.parse(raw); S = Object.assign(DEF(), d.S||{}); SY = Object.assign({base:{},pending:{},rev:0,undo:[],meta:{},me:null}, d.SY||{}); if(!S.rx) S.rx={}; }
     else S = DEF();
   }catch(e){ S = DEF(); storageWarn = true; }
 }
@@ -27,6 +27,8 @@ function recordsOf(s){
   const r = {child:s.child, dailyItems:s.dailyItems, uDone:s.uDone, active:s.active};
   for(const [k,v] of Object.entries(s.daily||{})) r["d:"+k] = v;
   for(const e of s.events) r["e:"+e.id] = e;
+  if(s.rem) r.rem = s.rem;
+  for(const [eid,m] of Object.entries(s.rx||{})) for(const [u,v] of Object.entries(m)) r["x:"+eid+":"+u] = v;
   return r;
 }
 function save(noUndo){
@@ -52,6 +54,8 @@ function undoDesc(prev, recs){
   if(ek.length>1) return ek.length+" Einträge";
   if(ks.includes("active")) return "Timer";
   if(ks.some(k=>k.startsWith("d:"))) return "Häkchen";
+  if(ks.some(k=>k.startsWith("x:"))) return "Reaktion";
+  if(ks.includes("rem")) return "Erinnerungs-Einstellungen";
   if(ks.includes("child")) return "Kinddaten";
   if(ks.includes("uDone")) return "Vorsorge abgehakt";
   if(ks.includes("dailyItems")) return "Tägliche Gaben";
@@ -69,6 +73,9 @@ function applyRec(k, v){
   else if(k==="dailyItems") S.dailyItems = v || [];
   else if(k==="uDone") S.uDone = v || {};
   else if(k==="active") S.active = v || {feed:null,sleep:null};
+  else if(k==="rem") S.rem = v || null;
+  else if(k.startsWith("x:")){ const rest=k.slice(2), i=rest.lastIndexOf(":"), eid=rest.slice(0,i), u=rest.slice(i+1);
+    S.rx = S.rx||{}; if(v){ (S.rx[eid]=S.rx[eid]||{})[u]=v; } else if(S.rx[eid]){ delete S.rx[eid][u]; if(!Object.keys(S.rx[eid]).length) delete S.rx[eid]; } }
   else if(k.startsWith("d:")){ if(v) S.daily[k.slice(2)] = v; else delete S.daily[k.slice(2)]; }
   else if(k.startsWith("e:")){ const id=k.slice(2), i=S.events.findIndex(e=>e.id===id);
     if(v){ if(i>=0) S.events[i]=v; else S.events.push(v); } else if(i>=0) S.events.splice(i,1);
@@ -91,7 +98,10 @@ async function sync(){
       for(const [k,j] of Object.entries(SY.base)) if(!SY.pending[k]) SY.pending[k] = {k, u:now, v:JSON.parse(j)};
     }
     let changed = false;
+    if(res.me && (!SY.me || SY.me.id!==res.me.id || SY.me.n!==res.me.n)){ SY.me = res.me; changed = true; }
+    SY.meta = SY.meta || {};
     for(const [k,r] of Object.entries(res.records||{})){
+      if(r.d) delete SY.meta[k]; else { const m = {u:r.u}; if(r.by) m.by=r.by; if(r.cb) m.cb=r.cb; if(r.ct) m.ct=r.ct; if(JSON.stringify(SY.meta[k])!==JSON.stringify(m)){ SY.meta[k]=m; changed = true; } }
       if(SY.pending[k]) continue;
       if(r.d){ if(k in SY.base){ delete SY.base[k]; applyRec(k, null); changed = true; } }
       else { const j = JSON.stringify(r.v); if(SY.base[k] !== j){ SY.base[k] = j; applyRec(k, JSON.parse(j)); changed = true; } }
@@ -148,6 +158,124 @@ function migrateOld(){ const d = oldLocalData(); if(!d) return;
   S.settings.migrated = true; save(); render(); alert(n+" Einträge übernommen.");
 }
 function skipMigrate(){ S.settings.migrated = true; persist(); render(); }
+
+/* ===== Wer/wann, Reaktionen ===== */
+const RX = ["❤️","👍","😂","😮","😢","🙏","🥰","💪"];
+function when(ts){ return ts ? fmtD(ts)+" "+fmtT(ts) : ""; }
+function metaLines(k){ const m = (SY.meta||{})[k], p = SY.pending[k], me = SY.me && SY.me.n, L = [];
+  if(m && m.cb) L.push(["Eingetragen von", m.cb, m.ct]);
+  else if(m) L.push(["Eingetragen von", "unbekannt (vor Version 1.3)", null]);
+  if(m && m.by && (m.by!==m.cb || (m.u-(m.ct||0)) > 60000)) L.push(["Zuletzt geändert von", m.by, m.u]);
+  if(p) L.push([m?"Geändert von":"Eingetragen von", (me||"diesem Gerät")+" – noch nicht abgeglichen", p.u]);
+  if(!L.length) L.push(["Eingetragen von", "unbekannt", null]);
+  return L; }
+function metaTitle(k){ return metaLines(k).map(([a,b,t])=>a+" "+b+(t?" · "+when(t):"")).join("\n"); }
+function mk(k){ return `data-k="${esc(k)}" title="${esc(metaTitle(k))}"`; }
+function rxBubble(eid){ const m = S.rx && S.rx[eid]; const vals = m ? Object.values(m) : []; if(!vals.length) return "";
+  const c = {}; vals.forEach(v=>c[v.e]=(c[v.e]||0)+1); const em = Object.keys(c).sort((a,b)=>c[b]-c[a]);
+  return `<span class="rx" title="${esc(vals.map(v=>v.n+" "+v.e).join(", "))}" onclick="event.stopPropagation();entryMenu('e:${eid}')">${em.slice(0,3).join("")}${vals.length>1?`<span class="rxn">${vals.length}</span>`:""}</span>`; }
+function setRx(eid, emoji){ const me = SY.me; if(!me){ toast("Für Reaktionen einmal mit Home Assistant verbinden"); return; }
+  S.rx = S.rx||{}; const m = S.rx[eid] = S.rx[eid]||{};
+  if(m[me.id] && m[me.id].e===emoji) delete m[me.id]; else m[me.id] = {e:emoji, n:me.n};
+  if(!Object.keys(m).length) delete S.rx[eid];
+  save(); closeSheet(); render(); }
+function entryMenu(k){
+  const isE = k.startsWith("e:"), eid = isE ? k.slice(2) : null, e = isE ? S.events.find(x=>x.id===eid) : null;
+  const title = e ? (TYPES[e.type]?.ic||"")+" "+evDesc(e) : k.startsWith("d:") ? "Tägliche Gaben · "+fmtD(new Date(k.slice(2)+"T12:00").getTime()) : esc(k);
+  let h = `<h3 style="margin-bottom:4px">${title}</h3>`;
+  if(e) h += `<div class="mute" style="margin-bottom:6px">${when(e.start)}</div>`;
+  h += metaLines(k).map(([a,b,t])=>`<div class="meta"><span class="mute">${a}</span><br><b>${esc(b)}</b>${t?" · "+when(t):""}</div>`).join("");
+  if(e){ const m = S.rx && S.rx[eid], mine = SY.me && m && m[SY.me.id];
+    h += `<div class="rxbar">${RX.map(x=>`<button class="${mine&&mine.e===x?"on":""}" onclick="setRx('${eid}','${x}')">${x}</button>`).join("")}</div>`;
+    if(m && Object.keys(m).length) h += `<div class="mute">${Object.values(m).map(v=>esc(v.n)+" "+v.e).join(" · ")}</div>`;
+    h += `<div class="row" style="margin-top:14px"><button class="b" onclick="closeSheet()">Schließen</button><button class="b pri" onclick="closeSheet();sheetEdit('${eid}')">Bearbeiten</button></div>`;
+  } else h += `<div class="row" style="margin-top:14px"><button class="b" onclick="closeSheet()">Schließen</button></div>`;
+  openSheet(h); }
+let lpT = null, lpFired = false, lpXY = null;
+function setupPress(){ const m = document.getElementById("main");
+  m.addEventListener("pointerdown", ev=>{ const el = ev.target.closest("[data-k]"); if(!el) return; lpFired = false; lpXY = [ev.clientX, ev.clientY]; clearTimeout(lpT);
+    lpT = setTimeout(()=>{ lpFired = true; try{ navigator.vibrate && navigator.vibrate(15); }catch(e){} entryMenu(el.dataset.k); }, 500); });
+  ["pointerup","pointercancel","pointerleave"].forEach(t=>m.addEventListener(t, ()=>clearTimeout(lpT)));
+  m.addEventListener("pointermove", ev=>{ if(lpXY && Math.hypot(ev.clientX-lpXY[0], ev.clientY-lpXY[1]) > 10) clearTimeout(lpT); });
+  m.addEventListener("click", ev=>{ if(lpFired){ ev.stopPropagation(); ev.preventDefault(); lpFired = false; } }, true);
+  m.addEventListener("contextmenu", ev=>{ const el = ev.target.closest("[data-k]"); if(!el) return; ev.preventDefault(); clearTimeout(lpT); lpFired = false; entryMenu(el.dataset.k); }); }
+
+/* ===== Auffällige Werte (gelb/orange/rot) ===== */
+const sv = (s, why) => s ? {s, why} : null;
+function worst(...a){ const o = {y:1, o:2, r:3}; return a.filter(Boolean).sort((x,y)=>o[y.s]-o[x.s])[0] || null; }
+const sevCls = x => x ? " sev-"+x.s : "";
+const sevTip = x => x ? ` title="${esc(x.why)}"` : "";
+const sevChip = x => x ? `<span class="sevchip sev-${x.s}">${esc(x.why)}</span>` : "";
+function sevTemp(c, ts){ c = num(c); if(c==null) return null; const ad = ageDays(ts), baby = ad!=null && ad<91;
+  if(c>=38.5) return sv("r","hohes Fieber (≥ 38,5 °C)");
+  if(c>=38) return baby ? sv("r","Fieber unter 3 Monaten – ärztlich abklären") : sv("o","Fieber (≥ 38 °C)");
+  if(c>=37.6) return sv("y","erhöhte Temperatur (≥ 37,6 °C)");
+  if(c<35.5) return sv("r","stark erniedrigt (< 35,5 °C)");
+  if(c<36.5) return sv("y","erniedrigt (< 36,5 °C)"); return null; }
+function sevPct(r){ if(!r) return null; const p = r.pct;
+  if(p<3||p>97) return sv("o", p<3?"unter P3":"über P97"); if(p<10||p>90) return sv("y", p<10?"unter P10":"über P90"); return null; }
+function sevLoss(pc, ad){ if(pc<=-12) return sv("r","über 12 % unter Geburtsgewicht"); if(pc<=-10) return sv("o","über 10 % unter Geburtsgewicht");
+  if(pc<=-7) return sv("y","über 7 % unter Geburtsgewicht"); if(ad>14 && pc<0) return sv("o","Geburtsgewicht nach 14 Tagen nicht erreicht"); return null; }
+function sevEvent(e){
+  if(e.type==="temp") return sevTemp(e.c, e.start);
+  if(e.type==="diaper" && STOOL_ALERT[e.color]) return sv("r","auffällige Stuhlfarbe");
+  if(e.type==="feed" && (e.L||0)+(e.R||0) > 3600) return sv("y","sehr lange Mahlzeit (> 60 min)");
+  if(e.type==="growth"){ const bw = num(S.child.bw), ad = ageDays(e.start); let l = null;
+    if(e.weight && bw && ad!=null && ad<=21) l = sevLoss((e.weight-bw)/bw*100, ad);
+    return worst(l, e.weight&&sevPct(pctOf("weight",e.weight,e.start)), e.length&&sevPct(pctOf("length",e.length,e.start)), e.hc&&sevPct(pctOf("hc",e.hc,e.start))); }
+  return null; }
+
+/* ===== Erinnerungen ===== */
+const REM_DEF = {targets:[], meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}};
+function remCfg(){ const v = S.rem||{}, o = {}; for(const [k,d] of Object.entries(REM_DEF)) o[k] = Array.isArray(d) ? (Array.isArray(v[k])?v[k]:d) : Object.assign({}, d, v[k]||{}); return o; }
+function afterHM(hm){ const [h,m] = String(hm||"0:0").split(":").map(Number), d = new Date(); return d.getHours()*60+d.getMinutes() >= (h||0)*60+(m||0); }
+function dueReminders(){ const c = remCfg(), now = Date.now(), out = [];
+  if(c.meal.on && !S.active.feed){ const st = S.events.filter(e=>e.type==="feed"||e.type==="bottle").map(e=>e.start);
+    if(st.length){ const last = Math.max(...st), due = last + (num(c.meal.h)??3)*36e5; if(now>=due && now<due+6*36e5) out.push("🍼 Nächste Mahlzeit fällig – die letzte begann "+ago(last)+" ("+fmtT(last)+")"); } }
+  if(c.feedlong.on && S.active.feed && S.active.feed.segs.length){ const st = S.active.feed.segs[0].start; if(now-st >= (num(c.feedlong.min)??45)*6e4) out.push("⏱️ Still-Timer läuft seit "+durMin((now-st)/1000)+" – vergessen zu beenden?"); }
+  if(c.daily.on && afterHM(c.daily.time)){ const d = S.daily[dayKey(now)]||{}, f = S.dailyItems.filter(i=>!d[i]); if(f.length) out.push("💊 Heute noch nicht abgehakt: "+f.map(esc).join(", ")); }
+  if(c.wet.on && afterHM(c.wet.time)){ const ad = ageDays(now), soll = num(c.wet.min)??6;
+    if(ad!=null && ad >= (num(c.wet.fromDay)??5)){ const w = evsOf("diaper", now-864e5).filter(e=>e.wet).length; if(w<soll) out.push("💧 Erst "+w+" nasse Windel"+(w===1?"":"n")+" in 24 h (Richtwert mind. "+soll+")"); } }
+  if(c.temp.on){ const t = lastOf("temp"); if(t && num(t.c)>=(num(c.temp.from)??37.6)){ const s = now-t.start; if(s >= (num(c.temp.min)??60)*6e4 && s < 6*36e5) out.push("🌡️ Temperatur war "+String(t.c).replace(".",",")+" °C um "+fmtT(t.start)+" – bitte erneut messen"); } }
+  return out; }
+function remHint(){ const d = dueReminders(); return d.length ? `<div class="sevbox sev-o">${d.map(x=>`<div>${x}</div>`).join("")}</div>` : ""; }
+let REM_TARGETS = null, REM_SENT = null;
+function remTargetsHtml(sel){ const list = REM_TARGETS || sel.map(id=>({id, name:id.replace(/^mobile_app_/,"").replace(/_/g," ")}));
+  if(!list.length) return `<div class="mute">${REM_TARGETS?"Keine Handys mit Home-Assistant-App gefunden.":"Liste wird geladen … (braucht Verbindung)"}</div>`;
+  return list.map(t=>`<label class="remrow"><input type="checkbox" class="remT" value="${esc(t.id)}" ${sel.includes(t.id)?"checked":""}><span>📱 ${esc(t.name)}</span></label>`).join(""); }
+function remCard(){ const c = remCfg();
+  const chk = (id,on) => `<input type="checkbox" id="${id}" ${on?"checked":""}>`;
+  const inp = (id,v,w,t) => `<input id="${id}" ${t?`type="${t}"`:'inputmode="decimal"'} value="${esc(v)}" style="width:${w||56}px;padding:5px 6px;display:inline-block;font-size:15px">`;
+  const row = (id,on,txt,src) => `<div class="remrow">${chk(id,on)}<span>${txt}<br><span class="mute">${src}</span></span></div>`;
+  return `<div class="card"><h2>ERINNERUNGEN (PUSH)</h2>
+  <label>Push an diese Handys (Home-Assistant-App)</label><div id="remTargets">${remTargetsHtml(c.targets)}</div>
+  ${c.targets.length?"":`<div class="sevbox sev-y">Noch kein Handy gewählt – Erinnerungen erscheinen dann nur hier in der App.</div>`}
+  ${row("rMeal",c.meal.on,`Mahlzeit fällig nach ${inp("rMealH",String(c.meal.h).replace(".",","),48)} h`,"Startwert 3 h: Neugeborene trinken 8–12× in 24 h (AAP, WHO)")}
+  ${row("rFeed",c.feedlong.on,`Still-Timer läuft länger als ${inp("rFeedMin",c.feedlong.min,56)} min`,"Startwert 45 min: eine Stillmahlzeit dauert meist 10–45 min")}
+  ${row("rDaily",c.daily.on,`Tägliche Gaben um ${inp("rDailyT",c.daily.time,96,"time")}, falls nicht abgehakt`,"z. B. Vitamin D – täglich im 1. Lebensjahr (DGKJ)")}
+  ${row("rWet",c.wet.on,`Weniger als ${inp("rWetMin",c.wet.min,44)} nasse Windeln in 24 h, ab Tag ${inp("rWetDay",c.wet.fromDay,44)}, Prüfung um ${inp("rWetT",c.wet.time,96,"time")}`,"Startwert: ab Tag 5 mind. 6 nasse Windeln (AAP, La Leche Liga)")}
+  ${row("rTemp",c.temp.on,`Temperatur ab ${inp("rTempC",String(c.temp.from).replace(".",","),56)} °C nach ${inp("rTempMin",c.temp.min,48)} min erneut messen`,"Startwert: ab 37,6 °C erhöht, Kontrolle nach 30–60 min")}
+  <div class="row" style="margin-top:12px"><button class="b pri" onclick="saveRem()">Speichern</button><button class="b sm" style="flex:0 0 auto" onclick="testPush()">Test-Push</button><button class="b sm" style="flex:0 0 auto" onclick="resetRem()">Startwerte</button></div>
+  <div class="mute" id="remSent" style="margin-top:8px"></div>
+  <p class="mute">Home Assistant verschickt die Erinnerungen auch, wenn die App geschlossen ist – pro Anlass einmal. Hinweise ersetzen keine ärztliche Beurteilung.</p></div>`; }
+async function loadTargets(){ const api = window.__babyApi; if(!api || !api.call || !api.ready()) return;
+  try{ const r = await api.call("targets"); REM_TARGETS = r.targets||[]; REM_SENT = r.sent||[];
+    const el = document.getElementById("remTargets"); if(el){ const sel = [...document.querySelectorAll(".remT:checked")].map(x=>x.value); el.innerHTML = remTargetsHtml(sel.length?sel:remCfg().targets); }
+    const s = document.getElementById("remSent"); if(s && REM_SENT.length) s.innerHTML = "Zuletzt verschickt:<br>"+REM_SENT.map(x=>when(x.t)+" – "+esc(x.msg)).join("<br>");
+  }catch(e){ console.warn("Baby-Tagebuch: Push-Ziele", e); } }
+function saveRem(){ const v = id => document.getElementById(id), n = (id,d) => num(v(id).value) ?? d, on = id => v(id).checked;
+  S.rem = {targets:[...document.querySelectorAll(".remT:checked")].map(x=>x.value),
+    meal:{on:on("rMeal"), h:n("rMealH",3)}, feedlong:{on:on("rFeed"), min:n("rFeedMin",45)},
+    daily:{on:on("rDaily"), time:v("rDailyT").value||"10:00"},
+    wet:{on:on("rWet"), min:n("rWetMin",6), fromDay:n("rWetDay",5), time:v("rWetT").value||"20:00"},
+    temp:{on:on("rTemp"), from:n("rTempC",37.6), min:n("rTempMin",60)}};
+  save(); render(); toast("Erinnerungen gespeichert"); }
+function resetRem(){ if(!confirm("Erinnerungen auf Startwerte zurücksetzen? Die gewählten Handys bleiben.")) return; const t = remCfg().targets; S.rem = JSON.parse(JSON.stringify(REM_DEF)); S.rem.targets = t; save(); render(); }
+async function testPush(){ const api = window.__babyApi, sel = [...document.querySelectorAll(".remT:checked")].map(x=>x.value);
+  if(!sel.length){ toast("Bitte zuerst ein Handy auswählen"); return; }
+  if(!api || !api.call || !api.ready()){ toast("Keine Verbindung zu Home Assistant"); return; }
+  try{ const r = await api.call("test_push", {targets:sel}); toast(r.sent ? "Test-Push an "+r.sent+" Handy"+(r.sent>1?"s":"")+" geschickt" : "Kein Push verschickt"); }
+  catch(e){ toast("Keine Verbindung zu Home Assistant"); } }
 
 /* ===== Hilfen ===== */
 const $ = s => document.querySelector(s);
@@ -295,6 +423,7 @@ function render(){
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
   const m=$("#main");
   m.innerHTML = ({heute:vHeute,verlauf:vVerlauf,wachstum:vWachstum,statistik:vStatistik,mehr:vMehr})[view]();
+  if(view==="mehr") loadTargets();
   clearInterval(tick);
   if(view==="heute" && (S.active.feed||S.active.sleep)) tick=setInterval(updTimers,1000);
 }
@@ -312,7 +441,7 @@ function backupHint(){ const days=(Date.now()-(S.lastExport||S.created))/864e5;
 
 function vHeute(){
   const now=Date.now(), sod=startOfDay(now), d24=now-864e5;
-  const f=S.active.feed; let h=authHint()+setupHint()+migrateHint();
+  const f=S.active.feed; let h=authHint()+setupHint()+migrateHint()+remHint();
   if(storageWarn) h+=`<div class="warnbox">Speichern im Browser ist blockiert (privater Modus?). Daten gehen beim Schließen verloren.</div>`;
   // Stillen
   const ns=nextSide(); const lf=lastOf("feed");
@@ -325,7 +454,7 @@ function vHeute(){
     <div class="row" style="margin-top:8px"><button class="b" onclick="feedPause()">${running?"Pause":"Weiter"}</button><button class="b pri" onclick="feedStop()">Fertig</button></div>
     <div style="text-align:center;margin-top:8px"><button class="b sm" onclick="feedCancel()">verwerfen</button></div>`;
   } else {
-    h+=`<div class="mute">${lf?"Zuletzt "+ago(lf.end||lf.start)+" ("+fmtT(lf.start)+")"+(ns?" · nächste Seite: <b>"+(ns==="L"?"links":"rechts")+"</b>":""):"Noch keine Mahlzeit eingetragen"}</div>
+    h+=`<div class="mute" ${lf?mk("e:"+lf.id):""}>${lf?"Zuletzt "+ago(lf.end||lf.start)+" ("+fmtT(lf.start)+")"+(ns?" · nächste Seite: <b>"+(ns==="L"?"links":"rechts")+"</b>":""):"Noch keine Mahlzeit eingetragen"}</div>
     <div class="row" style="margin-top:10px"><button class="b L" onclick="feedStart('L')">${ns==="L"?"▶ ":""}Links starten</button><button class="b R" onclick="feedStart('R')">${ns==="R"?"▶ ":""}Rechts starten</button></div>
     <div class="row" style="margin-top:8px"><button class="b sm" onclick="sheetFeedManual()">+ nachtragen</button><button class="b sm" onclick="sheetBottle()">🍼 Fläschchen</button><button class="b sm" onclick="sheetPump()">🥛 Abpumpen</button></div>`;
   }
@@ -342,18 +471,29 @@ function vHeute(){
   const feeds24=evsOf("feed",d24), bottles24=evsOf("bottle",d24);
   const fsec=feeds24.reduce((a,e)=>a+(e.L||0)+(e.R||0),0);
   const ml24=bottles24.reduce((a,e)=>a+(+e.ml||0),0);
+  const ad=ageDays(now), small=ad!=null&&ad<91, meals=feeds24.length+bottles24.length;
+  const mealsTracked=S.events.some(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=now-2*864e5);
+  const sMeals=small&&mealsTracked ? (meals<6?sv("o","weniger als 6 Mahlzeiten in 24 h"):meals<8?sv("y","Richtwert 8–12 Mahlzeiten in 24 h"):null) : null;
+  const ivl=avgIntervalMs(d24), sIvl=small&&ivl!=null&&ivl>3.5*36e5 ? sv("y","Ø Abstand über 3,5 h") : null;
+  const wet24=evsOf("diaper",d24).filter(e=>e.wet).length, diaperTracked=S.events.some(e=>e.type==="diaper"&&e.start>=now-2*864e5);
+  const sWet=diaperTracked&&ad!=null&&ad>=5 ? (wet24<4?sv("o","weniger als 4 nasse Windeln in 24 h"):wet24<6?sv("y","Richtwert mind. 6 nasse Windeln in 24 h"):null) : null;
+  const lt=lastOf("temp"), ltRecent=lt&&lt.start>=now-2*864e5, sT=ltRecent?sevTemp(lt.c,lt.start):null;
+  const tile=(x,inner)=>`<div class="${sevCls(x).trim()}"${sevTip(x)}>${inner}</div>`;
   h+=`<div class="card"><h2>LETZTE 24 STUNDEN</h2><div class="stat">
-    <div>Mahlzeiten<b>${feeds24.length+bottles24.length}</b><span class="mute">${feeds24.length}× Brust${bottles24.length?" · "+bottles24.length+"× Flasche":""}</span></div>
+    ${tile(sMeals,`Mahlzeiten<b>${meals}</b><span class="mute">${feeds24.length}× Brust${bottles24.length?" · "+bottles24.length+"× Flasche":""}</span>`)}
     <div>Stilldauer<b>${durMin(fsec)}</b><span class="mute">Ø ${feeds24.length?durMin(fsec/feeds24.length):"–"}</span></div>
-    <div>Ø Abstand<b>${avgInterval(d24)}</b><span class="mute">Beginn zu Beginn</span></div>
-    <div>Flasche<b>${ml24} ml</b><span class="mute">${bottles24.length}×</span></div></div></div>`;
+    ${tile(sIvl,`Ø Abstand<b>${avgInterval(d24)}</b><span class="mute">Beginn zu Beginn</span>`)}
+    ${tile(sWet,`Nasse Windeln<b>${wet24}</b><span class="mute">${ad!=null&&ad>=5?"Richtwert ≥ 6":"in 24 h"}</span>`)}
+    <div>Flasche<b>${ml24} ml</b><span class="mute">${bottles24.length}×</span></div>
+    ${tile(sT,`Temperatur<b>${ltRecent?String(lt.c).replace(".",",")+" °C":"–"}</b><span class="mute">${ltRecent?fmtT(lt.start)+(sT?" · "+esc(sT.why):""):"letzte 48 h"}</span>`)}</div>${sMeals||sWet||sT?`<div class="mute" style="margin-top:8px">Farbige Werte weichen von gängigen Richtwerten ab – bei Sorge Hebamme oder Kinderarzt fragen.</div>`:""}</div>`;
   // Gewicht
   const g=lastGrowth("weight"); const bw=num(S.child.bw);
   if(g||bw){ h+=`<div class="card"><h2>GEWICHT</h2>`;
-    if(g){ h+=`<div class="big">${g.weight} g</div><div class="mute">${fmtDs(g.start)} · ${pctText(pctOf("weight",g.weight,g.start))}</div>`;
-      const ad=ageDays(g.start);
-      if(bw && ad!=null && ad<=21){ const pc=(g.weight-bw)/bw*100;
-        h+=`<div class="${pc<-10?"warnbox":"okbox"}">${pc>=0?"+":""}${pc.toFixed(1).replace(".",",")} % zum Geburtsgewicht (${bw} g)${pc<-10?" – mehr als 10 % Abnahme: bitte mit Hebamme/Kinderarzt besprechen.":""}</div>`; } }
+    if(g){ const gp=pctOf("weight",g.weight,g.start), sp=sevPct(gp);
+      h+=`<div ${mk("e:"+g.id)}><div class="big val${sevCls(sp)}"${sevTip(sp)}>${g.weight} g</div><div class="mute">${fmtDs(g.start)} · ${pctText(gp)}</div></div>`;
+      const gad=ageDays(g.start);
+      if(bw && gad!=null && gad<=21){ const pc=(g.weight-bw)/bw*100, sl=sevLoss(pc,gad);
+        h+=`<div class="${sl?"sevbox sev-"+sl.s:"okbox"}">${pc>=0?"+":""}${pc.toFixed(1).replace(".",",")} % zum Geburtsgewicht (${bw} g)${sl?" – "+esc(sl.why)+(sl.s!=="y"?": bitte mit Hebamme/Kinderarzt besprechen.":""):""}</div>`; } }
     else h+=`<div class="mute">Geburtsgewicht ${bw} g</div>`;
     h+=`<button class="b sm" style="margin-top:8px" onclick="sheetGrowth()">+ Messung</button></div>`; }
   // Tägliche Gaben
@@ -365,10 +505,12 @@ function vHeute(){
 }
 function dailyCard(){ const k=dayKey(Date.now()); const d=S.daily[k]||{};
   if(!S.dailyItems.length) return "";
-  return `<div class="card"><h2>HEUTE GEGEBEN</h2>${S.dailyItems.map((it,i)=>`<label style="display:flex;align-items:center;gap:10px;font-size:16px;color:var(--ink);margin:6px 0"><input type="checkbox" ${d[it]?"checked":""} onchange="tickDaily(${i},this.checked)"> ${esc(it)}${d[it]?` <span class="mute">${fmtT(d[it])}</span>`:""}</label>`).join("")}</div>`; }
+  return `<div class="card" ${mk("d:"+k)}><h2>HEUTE GEGEBEN</h2>${S.dailyItems.map((it,i)=>`<label style="display:flex;align-items:center;gap:10px;font-size:16px;color:var(--ink);margin:6px 0"><input type="checkbox" ${d[it]?"checked":""} onchange="tickDaily(${i},this.checked)"> ${esc(it)}${d[it]?` <span class="mute">${fmtT(d[it])}</span>`:""}</label>`).join("")}</div>`; }
 function tickDaily(i,on){ const k=dayKey(Date.now()); S.daily[k]=S.daily[k]||{}; const it=S.dailyItems[i]; if(on) S.daily[k][it]=Date.now(); else delete S.daily[k][it]; save(); render(); }
 function sleepSec(from,to){ let t=0; for(const e of S.events) if(e.type==="sleep"&&e.end){ const a=Math.max(e.start,from), b=Math.min(e.end,to); if(b>a) t+=b-a; }
   if(S.active.sleep){ const a=Math.max(S.active.sleep,from); if(to>a) t+=to-a; } return t; }
+function avgIntervalMs(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=from).map(e=>e.start);
+  return f.length<2 ? null : (f[f.length-1]-f[0])/(f.length-1); }
 function avgInterval(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=from).map(e=>e.start);
   if(f.length<2) return "–"; return durMin((f[f.length-1]-f[0])/(f.length-1)/1000); }
 function lastGrowth(field){ for(let i=S.events.length-1;i>=0;i--){ const e=S.events[i]; if(e.type==="growth"&&e[field]) return e; } return null; }
@@ -381,7 +523,9 @@ function vVerlauf(){
   let last=""; let n=0;
   for(const e of evs){ if(++n>400) { h+=`<p class="mute">Ältere Einträge: siehe Export.</p>`; break; }
     const dk=dayKey(e.start); if(dk!==last){ last=dk; h+=`<div class="day">${fmtD(e.start)}${birthTs()?" · "+ageText(e.start):""}</div>`; }
-    h+=`<div class="item" onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}</span></div>`; }
+    const x=sevEvent(e), rx=rxBubble(e.id);
+    h+=`<div class="item${sevCls(x)}${rx?" has-rx":""}" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}${x?"<br>"+sevChip(x):""}</span>${rx}</div>`; }
+  if(evs.length) h+=`<p class="mute">Lange drücken (oder Rechtsklick): wer hat's eingetragen, Reaktion senden.</p>`;
   return h+`</div>`;
 }
 function setFilter(f){ filter=f; render(); }
@@ -400,7 +544,9 @@ function vWachstum(){
   if(isPreterm()) h+=`<p class="mute">Frühgeborenes: Kurven nach korrigiertem Alter (bis 2 Jahre). Vor dem errechneten Termin werden für Gewicht und Länge die Voigt-Werte genutzt.</p>`;
   const ms=S.events.filter(e=>e.type==="growth").slice().reverse();
   h+=`<div class="card"><h2>MESSUNGEN</h2><button class="b pri" style="width:100%" onclick="sheetGrowth()">+ Neue Messung</button>`;
-  if(ms.length){ h+=`<table style="margin-top:10px"><tr><th>Datum</th><th>Gewicht</th><th>Länge</th><th>KU</th></tr>`+ms.map(e=>`<tr onclick="sheetEdit('${e.id}')"><td>${fmtDs(e.start)}<br><span class="mute">${ageText(e.start)}</span></td><td>${e.weight?e.weight+" g<br>"+pctText(pctOf("weight",e.weight,e.start)):"–"}</td><td>${e.length?e.length+"<br>"+pctText(pctOf("length",e.length,e.start)):"–"}</td><td>${e.hc?e.hc+"<br>"+pctText(pctOf("hc",e.hc,e.start)):"–"}</td></tr>`).join("")+`</table>`; }
+  if(ms.length){ h+=`<table style="margin-top:10px"><tr><th>Datum</th><th>Gewicht</th><th>Länge</th><th>KU</th></tr>`+ms.map(e=>{ const cell=(kind,val,unit)=>{ if(!val) return "–"; const p=pctOf(kind,val,e.start), x=sevPct(p); return `<span class="val${sevCls(x)}"${sevTip(x)}>${val}${unit}</span><br>${pctText(p)}`; };
+    const bw=num(S.child.bw), ad=ageDays(e.start), sl=e.weight&&bw&&ad!=null&&ad<=21?sevLoss((e.weight-bw)/bw*100,ad):null;
+    return `<tr ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><td>${fmtDs(e.start)}<br><span class="mute">${ageText(e.start)}</span></td><td>${cell("weight",e.weight," g")}${sl?"<br>"+sevChip(sl):""}</td><td>${cell("length",e.length,"")}</td><td>${cell("hc",e.hc,"")}</td></tr>`; }).join("")+`</table>`; }
   h+=`</div><p class="mute">Quellen: Kromeyer-Hauschild et al., Monatsschr Kinderheilkd 2001; Voigt et al. (Frühgeborenenkorrektur, 23–39 SSW); Kopfumfang WHO Child Growth Standards 2006 (KH enthält keinen Kopfumfang). LMS-Parameter aus dem R-Paket childsds.</p>`;
   return h;
 }
@@ -483,13 +629,15 @@ function vMehr(){
     return `<div class="u"><span class="n">${u.n}</span><span class="w">${u.label}<br><span class="mute">${fmtDs(u.from)} – ${fmtDs(u.to)}</span> ${st}</span><input type="checkbox" ${d?"checked":""} onchange="uTick('${u.n}',this.checked)"></div>`; }).join("")+`<p class="mute">Zeiträume laut Kinder-Richtlinie des G-BA; es gelten zusätzlich Toleranzzeiten. Termin bitte mit der Praxis abstimmen.</p>`:`<div class="mute">Geburtsdatum fehlt.</div>`)+`</div>`;
   // Impfungen
   const vs=S.events.filter(e=>e.type==="vacc");
-  h+=`<div class="card"><h2>IMPFUNGEN</h2>${vs.length?vs.map(e=>`<div class="item" onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.name)}</span></div>`).join(""):`<div class="mute">Noch keine eingetragen. Maßgeblich ist der Impfpass bzw. der aktuelle STIKO-Kalender.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetVacc()">+ Impfung</button></div>`;
+  h+=`<div class="card"><h2>IMPFUNGEN</h2>${vs.length?vs.map(e=>`<div class="item" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.name)}</span></div>`).join(""):`<div class="mute">Noch keine eingetragen. Maßgeblich ist der Impfpass bzw. der aktuelle STIKO-Kalender.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetVacc()">+ Impfung</button></div>`;
   // tägliche Gaben
   h+=`<div class="card"><h2>TÄGLICHE GABEN (HÄKCHEN)</h2>${S.dailyItems.map((it,i)=>`<div class="u"><span class="w">${esc(it)}</span><button class="b sm" onclick="delDaily(${i})">entfernen</button></div>`).join("")}
   <div class="row" style="margin-top:8px"><input id="newDaily" placeholder="z. B. Fluorid"><button class="b sm" style="flex:0 0 auto" onclick="addDaily()">+ hinzufügen</button></div></div>`;
   // Meilensteine
   const ms=S.events.filter(e=>e.type==="note"&&e.milestone);
-  h+=`<div class="card"><h2>MEILENSTEINE</h2>${ms.length?ms.map(e=>`<div class="item" onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.text)}</span></div>`).join(""):`<div class="mute">Noch keine.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetNote(true)">+ Meilenstein</button></div>`;
+  h+=`<div class="card"><h2>MEILENSTEINE</h2>${ms.length?ms.map(e=>`<div class="item" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.text)}</span></div>`).join(""):`<div class="mute">Noch keine.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetNote(true)">+ Meilenstein</button></div>`;
+  // Erinnerungen
+  h+=remCard();
   // Daten
   h+=connCard();
   h+=`<div class="card"><h2>DATEN</h2><div class="mute">${S.events.length} Einträge · letzte Sicherung: ${S.lastExport?fmtD(S.lastExport)+" "+fmtT(S.lastExport):"noch nie"}<br>Alles wird in Home Assistant gespeichert (Teil jeder HA-Sicherung) und auf allen Geräten abgeglichen. Ohne Verbindung bleibt es auf diesem Gerät und wird später nachgereicht.</div>
@@ -572,7 +720,7 @@ function colorAlert(){ const el=$("#colorAlert"); if(!el) return; const c=$("#fC
 function sheetEdit(id){ const e=S.events.find(x=>x.id===id); if(!e) return; draft=JSON.parse(JSON.stringify(e));
   openSheet(`<h3>${TYPES[e.type]?.ic||""} ${TYPES[e.type]?.n||e.type} bearbeiten</h3>${formFields(draft)}${btns("saveEdit()",id)}`); if(e.type==="diaper") colorAlert(); }
 function saveEdit(){ if(!readForm(draft)) return; const i=S.events.findIndex(x=>x.id===draft.id); if(i>=0) S.events[i]=draft; S.events.sort((a,b)=>a.start-b.start); save(); closeSheet(); render(); afterSave(draft); }
-function delEvent(id){ if(!confirm("Eintrag löschen?")) return; S.events=S.events.filter(e=>e.id!==id); save(); closeSheet(); render(); }
+function delEvent(id){ if(!confirm("Eintrag löschen?")) return; S.events=S.events.filter(e=>e.id!==id); if(S.rx) delete S.rx[id]; save(); closeSheet(); render(); }
 const sheetFeedManual=()=>sheetNew("feed",{start:Date.now()-15*60000,last:nextSide()==="L"?"R":"L"},"Stillen nachtragen");
 const sheetBottle=()=>sheetNew("bottle",{kind:"Muttermilch"});
 const sheetPump=()=>sheetNew("pump");
@@ -592,4 +740,5 @@ document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==
 window.addEventListener("online",()=>scheduleSync(0));
 window.__babyOnHass = () => { subscribe(); if(online!==true) scheduleSync(0); };
 setInterval(()=>{ if(document.visibilityState!=="hidden") sync(); }, (window.__babyApi&&window.__babyApi.poll)||60000);
-load(); render(); updSync(); subscribe(); sync();
+setInterval(()=>{ if(view==="heute" && document.visibilityState!=="hidden") softRender(); }, 60000);
+load(); setupPress(); render(); updSync(); subscribe(); sync();

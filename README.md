@@ -16,6 +16,17 @@ Eine Baby-Tagebuch-App als eigener Menüpunkt in Home Assistant. Die Daten liege
 - **Rückgängig** für die letzten Aktionen, Nachtmodus, Export als JSON/CSV
 - **Offline-App:** startet auch ganz ohne Verbindung, Abgleich mit Home Assistant sobald wieder Netz da ist
 
+## Mehrere Eltern, Erinnerungen, Warnfarben
+
+- **Wer hat's eingetragen?** Tooltip (Maus) oder langes Drücken (Handy) auf einen Eintrag zeigt, wer ihn wann angelegt und geändert hat.
+- **Reaktionen:** im selben Menü ein Emoji wählen; es erscheint unten rechts am Eintrag.
+- **Erinnerungen per Push** über die Home-Assistant-App (*Mehr → Erinnerungen*): Mahlzeit fällig, Still-Timer vergessen, tägliche Gaben, wenig nasse Windeln, Temperatur nachmessen. Startwerte nach gängigen Empfehlungen (AAP, WHO, DGKJ), alle einstellbar. Home Assistant prüft jede Minute und schickt jede Erinnerung pro Anlass einmal.
+- **Warnfarben:** gelb/orange/rot mit Begründung für Temperatur, Gewichtsverlust nach der Geburt, Perzentilen außerhalb P10–P90 bzw. P3–P97, Mahlzeiten und nasse Windeln in 24 h, auffällige Stuhlfarbe. Richtwerte, keine Diagnose.
+
+## Entwicklung
+
+Die App-Quellen liegen in `src/`; `python3 tools/build.py` erzeugt daraus das Panel und die Offline-App in `custom_components/baby_tagebuch/www/`.
+
 ## Offline-App fürs Handy
 
 Der Menüpunkt in Home Assistant braucht eine Verbindung. Für Orte ohne Netz (z. B. Krankenhaus) gibt es zusätzlich eine eigene App, die komplett auf dem Handy läuft:

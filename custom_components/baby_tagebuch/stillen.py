@@ -167,6 +167,14 @@ SCHEMA_STARTEN = vol.Schema({vol.Optional("seite", default="naechste"): vol.In([
 SCHEMA_LEER = vol.Schema({})
 
 
+async def who_from_context(hass: HomeAssistant, call: ServiceCall) -> dict[str, str]:
+    """Bearbeiter für Sprachbefehle: echter Benutzer oder „Sprachbefehl“ (Alexa/Automation)."""
+    user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
+    if user is None or user.system_generated:
+        return {"id": "sprachbefehl", "n": "Sprachbefehl"}
+    return {"id": user.id, "n": f"{user.name} (Sprachbefehl)"}
+
+
 def async_register_services(hass: HomeAssistant, domain: str, signal: str) -> None:
     """Registriert stillen_starten / _wechseln / _beenden / _umschalten."""
 
@@ -176,11 +184,12 @@ def async_register_services(hass: HomeAssistant, domain: str, signal: str) -> No
             raise HomeAssistantError("Baby-Tagebuch ist nicht eingerichtet")
         aktion = call.service.removeprefix("stillen_")
         seite = SEITEN.get(call.data.get("seite", ""))
+        who = await who_from_context(hass, call)
         async with store.lock:
             now = _now()
             changes, antwort = plane(store.records, aktion, seite, now)
             if changes:
-                store.apply(changes)
+                store.apply(changes, who)
                 await store.async_save()
             rev = store.rev
         if changes:
