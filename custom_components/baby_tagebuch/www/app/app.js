@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.4.1 – Offline-App */
+/* Baby-Tagebuch 1.5.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -447,6 +447,7 @@ function render(){
   m.innerHTML = ({heute:vHeute,verlauf:vVerlauf,wachstum:vWachstum,statistik:vStatistik,mehr:vMehr})[view]();
   if(RO) roStrip(m);
   else if(view==="mehr"){ loadTargets(); loadShares(); }
+  else if(view==="heute" && now-SHARES_T > 10*6e4){ SHARES_T = now; loadShares(); }
   clearInterval(tick);
   if(view==="heute" && (S.active.feed||S.active.sleep)) tick=setInterval(updTimers,1000);
 }
@@ -470,7 +471,16 @@ function kindInfo(){ const c=S.child, b=birthTs(), sx={female:"Mädchen",male:"J
   <div class="mute">Geburtsmaße: ${c.bw?esc(c.bw)+" g":"–"} · ${c.bl?esc(c.bl)+" cm":"–"} · KU ${c.bhc?esc(c.bhc)+" cm":"–"}</div></div>`; }
 
 /* ===== Gast-Links verwalten (Familie) ===== */
-let SHARES = null, SHARE_NEW = null;
+let SHARES = null, SHARE_NEW = null, SHARES_T = 0;
+function shareHint(){ if(!SHARES || !SHARES.length) return ""; const now = Date.now(), out = [];
+  for(const s of SHARES){ const left = s.expires - now, n = "<b>"+esc(s.name)+"</b>";
+    if(left > 0 && left < 864e5 + 6e4) out.push(`<div>🔗 Gast-Link für ${n} läuft ${dayKey(s.expires)===dayKey(now)?"heute":"morgen"} um ${fmtT(s.expires)} Uhr ab<div class="row" style="margin-top:6px"><button class="b sm" onclick="extendShare('${s.id}')">Verlängern (+4 Wochen)</button><button class="b sm" onclick="go('mehr')">Verwalten</button></div></div>`);
+    else if(left <= 0 && left > -3*864e5) out.push(`<div>🔗 Gast-Link für ${n} ist abgelaufen (seit ${fmtD(s.expires)} ${fmtT(s.expires)} Uhr)<div class="row" style="margin-top:6px"><button class="b sm" onclick="extendShare('${s.id}')">Wieder freigeben (4 Wochen)</button><button class="b sm" onclick="revokeShare('${s.id}')">Entfernen</button></div></div>`); }
+  return out.length ? `<div class="sevbox sev-y">${out.join("")}</div>` : ""; }
+async function extendShare(id){ const api = window.__babyApi; if(!api || !api.call || !api.ready()){ toast("Keine Verbindung zu Home Assistant"); return; }
+  try{ const r = await api.call("share_extend", {share:id, days:28}); SHARES = r.shares||[]; SHARES_T = Date.now(); const s = SHARES.find(x=>x.id===id);
+    render(); toast("Gast-Link verlängert bis "+(s?fmtDs(s.expires):"")+" – der Link bleibt gleich"); }
+  catch(e){ toast("Verlängern fehlgeschlagen"); } }
 function shareCard(){ const api = window.__babyApi; if(!api || !api.call) return "";
   return `<div class="card"><h2>GAST-ZUGANG (Z. B. HEBAMME)</h2><div class="mute">Ein Link, mit dem jemand ohne Home-Assistant-Konto das Tagebuch <b>nur ansehen</b> kann – nichts eintragen, ändern oder löschen. Reaktionen, „wer hat's eingetragen“ und Erinnerungen sieht der Gast nicht. Der Link läuft ab und lässt sich jederzeit widerrufen.</div>
   <label>Für wen?</label><input id="shName" placeholder="z. B. Hebamme Anna" maxlength="60">
@@ -481,10 +491,11 @@ function shareCard(){ const api = window.__babyApi; if(!api || !api.call) return
 function shareListHtml(){ if(SHARES===null) return `<div class="mute" style="margin-top:8px">Links werden geladen … (braucht Verbindung)</div>`;
   if(!SHARES.length) return "";
   return `<label style="margin-top:12px">Bestehende Links</label>`+SHARES.map(s=>`<div class="u"${s.id===SHARE_NEW?' style="background:var(--chip);border-radius:8px;padding-left:6px"':""}><span class="w"><b>${esc(s.name)}</b>${s.id===SHARE_NEW?' <span class="pill done">neu</span>':""}${s.active?"":' <span class="pill late">abgelaufen</span>'}<br><span class="mute">bis ${fmtDs(s.expires)} · ${s.notes?"mit":"ohne"} Notizen · ${s.seen?"zuletzt geöffnet "+when(s.seen):"noch nie geöffnet"}</span></span>
-    <span style="display:flex;flex-direction:column;gap:4px">${s.active?`${navigator.share?`<button class="b sm pri" onclick="shareSend('${s.id}',1)">Teilen</button>`:""}<button class="b sm" onclick="shareSend('${s.id}')">Kopieren</button>`:""}<button class="b sm danger" onclick="revokeShare('${s.id}')">${s.active?"Widerrufen":"Entfernen"}</button></span></div>`).join(""); }
+    <span style="display:flex;flex-direction:column;gap:4px">${s.active?`${navigator.share?`<button class="b sm pri" onclick="shareSend('${s.id}',1)">Teilen</button>`:""}<button class="b sm" onclick="shareSend('${s.id}')">Kopieren</button>`:""}<button class="b sm" onclick="extendShare('${s.id}')">${s.active?"+4 Wochen":"Wieder freigeben"}</button><button class="b sm danger" onclick="revokeShare('${s.id}')">${s.active?"Widerrufen":"Entfernen"}</button></span></div>`).join(""); }
 function shareUrl(s){ if(s.url) return s.url; let o; try{ o = window.top.location.origin; }catch(e){ o = location.origin; } return o + s.path; }
 async function loadShares(){ const api = window.__babyApi; if(!api || !api.call || !api.ready()) return;
-  try{ const r = await api.call("shares"); SHARES = r.shares||[]; const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); }
+  try{ const r = await api.call("shares"), vor = shareHint(); SHARES = r.shares||[]; SHARES_T = Date.now(); const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml();
+    if(view==="heute" && shareHint()!==vor) softRender(); }
   catch(e){ console.warn("Baby-Tagebuch: Gast-Links", e); } }
 async function createShare(){ const api = window.__babyApi; if(!api || !api.call || !api.ready()){ toast("Keine Verbindung zu Home Assistant"); return; }
   const name = $("#shName").value.trim() || "Hebamme", days = +$("#shDays").value, notes = $("#shNotes").checked;
@@ -516,7 +527,7 @@ function backupHint(){ const days=(Date.now()-(S.lastExport||S.created))/864e5;
 function vHeute(){
   const now=Date.now(), sod=startOfDay(now), d24=now-864e5;
   if(RO && (window.__babyGast||{}).error) return gastHint();
-  const f=S.active.feed; let h=RO ? gastHint() : authHint()+setupHint()+migrateHint()+remHint();
+  const f=S.active.feed; let h=RO ? gastHint() : authHint()+setupHint()+migrateHint()+remHint()+shareHint();
   if(storageWarn) h+=`<div class="warnbox">Speichern im Browser ist blockiert (privater Modus?). Daten gehen beim Schließen verloren.</div>`;
   // Stillen
   const ns=nextSide(); const lf=lastOf("feed");

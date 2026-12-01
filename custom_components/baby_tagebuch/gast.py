@@ -63,6 +63,15 @@ def anlegen(store: Any, name: str, days: int, notes: bool, who: dict[str, str] |
     return sid
 
 
+def verlaengern(store: Any, sid: str, days: int) -> bool:
+    """Gleicher Link, neue Laufzeit ab jetzt."""
+    s = store.shares.get(sid)
+    if s is None:
+        return False
+    s["expires"] = time.time() * 1000 + max(1, min(days, 365)) * 864e5
+    return True
+
+
 def widerrufen(store: Any, sid: str) -> bool:
     return store.shares.pop(sid, None) is not None
 

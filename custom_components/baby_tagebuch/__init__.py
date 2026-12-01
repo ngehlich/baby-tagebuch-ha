@@ -38,7 +38,7 @@ from .stillen import async_register_services
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"
@@ -199,7 +199,7 @@ async def async_cmd(
 ) -> dict[str, Any]:
     """Befehle für die Einstellungen (Push-Ziele, Test-Push, Gast-Links)."""
     store: BabyStore | None = hass.data.get(DOMAIN)
-    if cmd in ("shares", "share_create", "share_revoke"):
+    if cmd in ("shares", "share_create", "share_revoke", "share_extend"):
         if store is None:
             raise ValueError("nicht geladen")
         base = (app_url(hass) or "").removesuffix(APP_PATH) or None
@@ -207,6 +207,8 @@ async def async_cmd(
         async with store.lock:
             if cmd == "share_create":
                 neu = gast.anlegen(store, data.get("name", ""), data.get("days", 28), data.get("notes", True), who)
+            elif cmd == "share_extend":
+                gast.verlaengern(store, data.get("share", ""), data.get("days", 28))
             elif cmd == "share_revoke":
                 gast.widerrufen(store, data.get("share", ""))
             if cmd != "shares":
@@ -223,7 +225,7 @@ async def async_cmd(
 
 
 CMD_SCHEMA = {
-    vol.Required("cmd"): vol.In(["targets", "test_push", "shares", "share_create", "share_revoke"]),
+    vol.Required("cmd"): vol.In(["targets", "test_push", "shares", "share_create", "share_revoke", "share_extend"]),
     vol.Optional("targets", default=[]): vol.All([str], vol.Length(max=20)),
     vol.Optional("name"): vol.All(str, vol.Length(max=60)),
     vol.Optional("days", default=28): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),

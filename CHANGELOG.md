@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.5.0
+
+- Hinweis oben auf *Heute*, wenn ein Gast-Link morgen abläuft oder abgelaufen ist (bis 3 Tage danach) – mit „Verlängern“ direkt im Hinweis
+- Gast-Links verlängern (+4 Wochen ab jetzt): der Link bleibt gleich, die Hebamme muss nichts Neues bekommen
+
 ## 1.4.1
 
 - Behoben: Gast-Links ließen sich im Home-Assistant-Panel nicht erstellen („expected str at 'id'“) – das Feld kollidierte mit der Nachrichtennummer der WebSocket-Verbindung; dadurch luden dort auch die Push-Ziele nicht
