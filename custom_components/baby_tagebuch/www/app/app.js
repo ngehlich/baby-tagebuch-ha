@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.3.2 – Offline-App */
+/* Baby-Tagebuch 1.4.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -11,6 +11,7 @@ const VOIGT_MAX_SSW = 39;
 
 /* ===== Speicher: Home Assistant + Offline-Puffer ===== */
 const KEY = window.__babyKey || "babyTagebuch.ha.v1", OLDKEY = "babyTagebuch.v1";
+const RO = !!window.__babyReadonly;  // Gast-Ansicht: nur lesen
 const DEF = () => ({child:{name:"",sex:"",birth:"",gaW:40,gaD:0,bw:"",bl:"",bhc:""},
   events:[], active:{feed:null,sleep:null}, daily:{}, dailyItems:["Vitamin D"],
   uDone:{}, rx:{}, rem:null, settings:{night:false}, lastExport:0, created:Date.now()});
@@ -32,6 +33,7 @@ function recordsOf(s){
   return r;
 }
 function save(noUndo){
+  if(RO){ persist(); return; }
   const now = Date.now(), recs = recordsOf(S), prev = {};
   for(const [k,v] of Object.entries(recs)){ const j = JSON.stringify(v);
     if(SY.base[k] !== j){ prev[k] = k in SY.base ? SY.base[k] : null; SY.base[k] = j; SY.pending[k] = {k, u:now, v:JSON.parse(j)}; } }
@@ -106,11 +108,14 @@ async function sync(){
       if(r.d){ if(k in SY.base){ delete SY.base[k]; applyRec(k, null); changed = true; } }
       else { const j = JSON.stringify(r.v); if(SY.base[k] !== j){ SY.base[k] = j; applyRec(k, JSON.parse(j)); changed = true; } }
     }
+    if(res.full){ for(const k of Object.keys(SY.base)) if(!(k in (res.records||{}))){ delete SY.base[k]; changed = true; }
+      if(RO){ const st = S.settings; S = DEF(); S.settings = st; for(const [k,j] of Object.entries(SY.base)) applyRec(k, JSON.parse(j)); changed = true; } }
     SY.rev = res.rev; online = true; persist();
     if(changed) softRender();
     if(Object.keys(SY.pending).length) syncAgain = true;
   }catch(e){ online = false; console.warn("Baby-Tagebuch: Sync fehlgeschlagen", e);
-    if(e && e.auth){ if(view==="heute"||view==="mehr") softRender(); } else scheduleSync(15000); }
+    if(e && e.gone){ S = DEF(); SY = {base:{}, pending:{}, rev:0, undo:[], meta:{}, me:null}; try{ localStorage.removeItem(KEY); }catch(x){} render(); }
+    else if(e && e.auth){ if(view==="heute"||view==="mehr") softRender(); } else scheduleSync(15000); }
   finally{ syncing = false; updSync(); if(syncAgain){ syncAgain = false; scheduleSync(50); } }
 }
 async function subscribe(){
@@ -123,6 +128,7 @@ function softRender(){ const a = document.activeElement, m = document.getElement
 function updSync(){ const ub = document.getElementById("undoBtn");
   if(ub){ const n=(SY.undo||[]).length; ub.disabled=!n; ub.style.opacity=n?1:.35; ub.title=n?"Rückgängig: "+SY.undo[n-1].desc:"Nichts zum Rückgängigmachen"; }
   const el = document.getElementById("savedMark"); if(!el) return;
+  if(RO){ if(ub) ub.style.display="none"; el.textContent = "👁 nur lesen"+(online===false?" · offline":""); el.style.color = online===false ? "var(--warn)" : "var(--mute)"; return; }
   const n = Object.keys(SY.pending).length;
   const api = window.__babyApi, login = api && api.needsLogin && api.needsLogin();
   el.textContent = login ? "🔑 nicht angemeldet"+(n?" ("+n+")":"") : online===false ? "⚠ offline"+(n?" ("+n+")":"") : n ? "⏳ "+n : online ? "☁ synchron" : "";
@@ -439,10 +445,62 @@ function render(){
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
   const m=$("#main");
   m.innerHTML = ({heute:vHeute,verlauf:vVerlauf,wachstum:vWachstum,statistik:vStatistik,mehr:vMehr})[view]();
-  if(view==="mehr") loadTargets();
+  if(RO) roStrip(m);
+  else if(view==="mehr"){ loadTargets(); loadShares(); }
   clearInterval(tick);
   if(view==="heute" && (S.active.feed||S.active.sleep)) tick=setInterval(updTimers,1000);
 }
+/* ===== Gast-Ansicht (nur lesen) ===== */
+const RO_OK = /^(setFilter|growthRange)/;
+function roStrip(m){
+  m.querySelectorAll("[onclick],[onchange]").forEach(el=>{ const a=(el.getAttribute("onclick")||el.getAttribute("onchange")||"").trim();
+    if(RO_OK.test(a)) return;
+    if(el.tagName==="BUTTON") el.remove(); else { el.removeAttribute("onclick"); el.removeAttribute("onchange"); } });
+  m.querySelectorAll("input,select,textarea").forEach(el=>{ el.disabled = true; });
+  m.querySelectorAll("[data-k]").forEach(el=>{ el.removeAttribute("data-k"); el.removeAttribute("title"); });
+  m.querySelectorAll(".row").forEach(el=>{ if(!el.children.length) el.remove(); });
+  m.querySelectorAll(".item").forEach(el=>{ el.style.cursor="default"; }); }
+function gastHint(){ const g = window.__babyGast||{};
+  if(g.error) return `<div class="warnbox"><b>${esc(g.error)}</b><br>Bitte bei der Familie einen neuen Link anfragen.</div>`;
+  const leer = !Object.keys(SY.base).length;
+  return `<div class="okbox">👁 <b>Nur-Lese-Ansicht</b>${g.name?" für "+esc(g.name):""}${g.expires?" · gültig bis "+fmtDs(g.expires):""}${leer&&online!==false?"<br>Daten werden geladen …":""}${online===false?"<br>Gerade keine Verbindung – angezeigt wird der zuletzt geladene Stand.":""}</div>`; }
+function kindInfo(){ const c=S.child, b=birthTs(), sx={female:"Mädchen",male:"Junge"}[c.sex]||"";
+  return `<div class="card"><h2>KIND</h2><div><b>${esc(c.name||"–")}</b>${sx?" · "+sx:""}</div>
+  <div class="mute">Geburt: ${b!=null?fmtD(b)+" "+fmtT(b):"–"}${c.gaW?" · "+esc(c.gaW)+"+"+esc(c.gaD||0)+" SSW":""}</div>
+  <div class="mute">Geburtsmaße: ${c.bw?esc(c.bw)+" g":"–"} · ${c.bl?esc(c.bl)+" cm":"–"} · KU ${c.bhc?esc(c.bhc)+" cm":"–"}</div></div>`; }
+
+/* ===== Gast-Links verwalten (Familie) ===== */
+let SHARES = null, SHARE_NEW = null;
+function shareCard(){ const api = window.__babyApi; if(!api || !api.call) return "";
+  return `<div class="card"><h2>GAST-ZUGANG (Z. B. HEBAMME)</h2><div class="mute">Ein Link, mit dem jemand ohne Home-Assistant-Konto das Tagebuch <b>nur ansehen</b> kann – nichts eintragen, ändern oder löschen. Reaktionen, „wer hat's eingetragen“ und Erinnerungen sieht der Gast nicht. Der Link läuft ab und lässt sich jederzeit widerrufen.</div>
+  <label>Für wen?</label><input id="shName" placeholder="z. B. Hebamme Anna" maxlength="60">
+  <label>Gültig für</label><select id="shDays">${[[7,"1 Woche"],[14,"2 Wochen"],[28,"4 Wochen"],[56,"8 Wochen"],[91,"3 Monate"]].map(([d,t])=>`<option value="${d}" ${d===28?"selected":""}>${t}</option>`).join("")}</select>
+  <label class="remrow"><input type="checkbox" id="shNotes" checked><span>Notizen mitzeigen<br><span class="mute">Meilensteine sind immer sichtbar</span></span></label>
+  <button class="b pri" style="width:100%;margin-top:10px" onclick="createShare()">🔗 Gast-Link erstellen</button>
+  <div id="shList">${shareListHtml()}</div></div>`; }
+function shareListHtml(){ if(SHARES===null) return `<div class="mute" style="margin-top:8px">Links werden geladen … (braucht Verbindung)</div>`;
+  if(!SHARES.length) return "";
+  return `<label style="margin-top:12px">Bestehende Links</label>`+SHARES.map(s=>`<div class="u"${s.id===SHARE_NEW?' style="background:var(--chip);border-radius:8px;padding-left:6px"':""}><span class="w"><b>${esc(s.name)}</b>${s.id===SHARE_NEW?' <span class="pill done">neu</span>':""}${s.active?"":' <span class="pill late">abgelaufen</span>'}<br><span class="mute">bis ${fmtDs(s.expires)} · ${s.notes?"mit":"ohne"} Notizen · ${s.seen?"zuletzt geöffnet "+when(s.seen):"noch nie geöffnet"}</span></span>
+    <span style="display:flex;flex-direction:column;gap:4px">${s.active?`${navigator.share?`<button class="b sm pri" onclick="shareSend('${s.id}',1)">Teilen</button>`:""}<button class="b sm" onclick="shareSend('${s.id}')">Kopieren</button>`:""}<button class="b sm danger" onclick="revokeShare('${s.id}')">${s.active?"Widerrufen":"Entfernen"}</button></span></div>`).join(""); }
+function shareUrl(s){ if(s.url) return s.url; let o; try{ o = window.top.location.origin; }catch(e){ o = location.origin; } return o + s.path; }
+async function loadShares(){ const api = window.__babyApi; if(!api || !api.call || !api.ready()) return;
+  try{ const r = await api.call("shares"); SHARES = r.shares||[]; const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); }
+  catch(e){ console.warn("Baby-Tagebuch: Gast-Links", e); } }
+async function createShare(){ const api = window.__babyApi; if(!api || !api.call || !api.ready()){ toast("Keine Verbindung zu Home Assistant"); return; }
+  const name = $("#shName").value.trim() || "Hebamme", days = +$("#shDays").value, notes = $("#shNotes").checked;
+  try{ const r = await api.call("share_create", {name, days, notes}); SHARES = r.shares||[]; SHARE_NEW = r.new; $("#shName").value = "";
+    const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); toast("Gast-Link erstellt – jetzt „Teilen“ oder „Kopieren“"); }
+  catch(e){ toast("Link konnte nicht erstellt werden"+(e && e.message ? ": "+e.message : "")); } }
+async function shareSend(id, viaShare){ const s = (SHARES||[]).find(x=>x.id===id); if(!s) return; const u = shareUrl(s);
+  if(viaShare && navigator.share){ try{ await navigator.share({title:"Baby-Tagebuch", text:"Baby-Tagebuch"+(S.child.name?" von "+S.child.name:"")+" zum Ansehen (gültig bis "+fmtDs(s.expires)+")", url:u}); return; }
+    catch(e){ if(e && e.name==="AbortError") return; } }
+  try{ await navigator.clipboard.writeText(u); toast("Link kopiert – z. B. per WhatsApp verschicken"); }
+  catch(e){ prompt("Link kopieren und verschicken:", u); } }
+async function revokeShare(id){ const s = (SHARES||[]).find(x=>x.id===id); if(!s) return;
+  if(!confirm(s.active ? "Link für „"+s.name+"“ widerrufen? Er funktioniert danach sofort nicht mehr." : "Abgelaufenen Link entfernen?")) return;
+  try{ const r = await window.__babyApi.call("share_revoke", {id}); SHARES = r.shares||[]; const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); toast(s.active ? "Link widerrufen" : "Link entfernt"); }
+  catch(e){ toast("Hat nicht geklappt – Verbindung prüfen"); } }
+
 function korrText(ts){ const y=refAgeYears(ts); if(y==null) return ""; const d=Math.round(y*365.25);
   if(d<0){ const ga=gaTotalDays()+Math.floor(ageDays(ts)); return Math.floor(ga/7)+"+"+(ga%7)+" SSW"; }
   if(d<91) return Math.floor(d/7)+" Wo"; return Math.floor(d/30.44)+" Mo"; }
@@ -457,7 +515,8 @@ function backupHint(){ const days=(Date.now()-(S.lastExport||S.created))/864e5;
 
 function vHeute(){
   const now=Date.now(), sod=startOfDay(now), d24=now-864e5;
-  const f=S.active.feed; let h=authHint()+setupHint()+migrateHint()+remHint();
+  if(RO && (window.__babyGast||{}).error) return gastHint();
+  const f=S.active.feed; let h=RO ? gastHint() : authHint()+setupHint()+migrateHint()+remHint();
   if(storageWarn) h+=`<div class="warnbox">Speichern im Browser ist blockiert (privater Modus?). Daten gehen beim Schließen verloren.</div>`;
   // Stillen
   const ns=nextSide(); const lf=lastOf("feed");
@@ -544,7 +603,7 @@ function vVerlauf(){
     const dk=dayKey(e.start); if(dk!==last){ last=dk; h+=`<div class="day">${fmtD(e.start)}${birthTs()?" · "+ageText(e.start):""}</div>`; }
     const x=sevEvent(e), rx=rxBubble(e.id);
     h+=`<div class="item${sevCls(x)}${rx?" has-rx":""}" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}${x?"<br>"+sevChip(x):""}</span>${rx}</div>`; }
-  if(evs.length) h+=`<p class="mute">Lange drücken (oder Rechtsklick): wer hat's eingetragen, Reaktion senden.</p>`;
+  if(evs.length && !RO) h+=`<p class="mute">Lange drücken (oder Rechtsklick): wer hat's eingetragen, Reaktion senden.</p>`;
   return h+`</div>`;
 }
 function setFilter(f){ filter=f; render(); }
@@ -635,13 +694,14 @@ function uList(){ const b=birthTs(); if(b==null) return []; const b0=startOfDay(
 function nextU(){ const now=Date.now(); return uList().find(u=>!S.uDone[u.n]&&u.to>=now)||null; }
 
 function vMehr(){
-  const c=S.child; let h=`<div class="card"><h2>KIND</h2>
+  const c=S.child; let h = RO ? kindInfo() : `<div class="card"><h2>KIND</h2>
   <label>Name</label><input id="cName" value="${esc(c.name)}">
   <label>Geschlecht</label><select id="cSex"><option value="">–</option><option value="female" ${c.sex==="female"?"selected":""}>Mädchen</option><option value="male" ${c.sex==="male"?"selected":""}>Junge</option></select>
   <label>Geburt (Datum + Uhrzeit)</label><input id="cBirth" type="datetime-local" value="${esc(c.birth)}">
   <label>Schwangerschaftswoche bei Geburt (vollendete Wochen + Tage)</label><div class="row"><input id="cGaW" type="number" inputmode="numeric" min="22" max="44" value="${esc(c.gaW)}"><input id="cGaD" type="number" inputmode="numeric" min="0" max="6" value="${esc(c.gaD)}"></div>
   <label>Geburtsgewicht (g) · Länge (cm) · Kopfumfang (cm)</label><div class="row"><input id="cBw" inputmode="decimal" value="${esc(c.bw)}" placeholder="g"><input id="cBl" inputmode="decimal" value="${esc(c.bl)}" placeholder="cm"><input id="cBhc" inputmode="decimal" value="${esc(c.bhc)}" placeholder="KU"></div>
   <button class="b pri" style="width:100%;margin-top:12px" onclick="saveChild()">Speichern</button></div>`;
+  if(RO && !S.child.birth && !S.events.length && (window.__babyGast||{}).error) return gastHint();
   // U
   const ul=uList(); const now=Date.now();
   h+=`<div class="card"><h2>VORSORGE (U-UNTERSUCHUNGEN)</h2>`+(ul.length?ul.map(u=>{ const d=S.uDone[u.n]; const st=d?`<span class="pill done">erledigt ${fmtDs(d)}</span>`: now>=u.from&&now<=u.to?`<span class="pill now">jetzt fällig</span>`: now>u.to&&u.n!=="U1"?`<span class="pill late">überfällig?</span>`:"";
@@ -650,13 +710,18 @@ function vMehr(){
   const vs=S.events.filter(e=>e.type==="vacc");
   h+=`<div class="card"><h2>IMPFUNGEN</h2>${vs.length?vs.map(e=>`<div class="item" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.name)}</span></div>`).join(""):`<div class="mute">Noch keine eingetragen. Maßgeblich ist der Impfpass bzw. der aktuelle STIKO-Kalender.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetVacc()">+ Impfung</button></div>`;
   // tägliche Gaben
-  h+=`<div class="card"><h2>TÄGLICHE GABEN (HÄKCHEN)</h2>${S.dailyItems.map((it,i)=>`<div class="u"><span class="w">${esc(it)}</span><button class="b sm" onclick="delDaily(${i})">entfernen</button></div>`).join("")}
+  if(!RO) h+=`<div class="card"><h2>TÄGLICHE GABEN (HÄKCHEN)</h2>${S.dailyItems.map((it,i)=>`<div class="u"><span class="w">${esc(it)}</span><button class="b sm" onclick="delDaily(${i})">entfernen</button></div>`).join("")}
   <div class="row" style="margin-top:8px"><input id="newDaily" placeholder="z. B. Fluorid"><button class="b sm" style="flex:0 0 auto" onclick="addDaily()">+ hinzufügen</button></div></div>`;
   // Meilensteine
+  if(RO){ const ms=S.events.filter(e=>e.type==="note"&&e.milestone);
+    h+=`<div class="card"><h2>MEILENSTEINE</h2>${ms.length?ms.map(e=>`<div class="item"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.text)}</span></div>`).join(""):`<div class="mute">Noch keine.</div>`}</div>`;
+    return h+`<p class="mute">Nur-Lese-Ansicht. Perzentilen und Hinweise ersetzen keine ärztliche Beurteilung.</p>`; }
   const ms=S.events.filter(e=>e.type==="note"&&e.milestone);
   h+=`<div class="card"><h2>MEILENSTEINE</h2>${ms.length?ms.map(e=>`<div class="item" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="t" style="width:80px">${fmtDs(e.start)}</span><span class="d">${esc(e.text)}</span></div>`).join(""):`<div class="mute">Noch keine.</div>`}<button class="b sm" style="margin-top:8px" onclick="sheetNote(true)">+ Meilenstein</button></div>`;
   // Erinnerungen
   h+=remCard();
+  // Gast-Zugang
+  h+=shareCard();
   // Daten
   h+=connCard();
   h+=`<div class="card"><h2>DATEN</h2><div class="mute">${S.events.length} Einträge · letzte Sicherung: ${S.lastExport?fmtD(S.lastExport)+" "+fmtT(S.lastExport):"noch nie"}<br>Alles wird in Home Assistant gespeichert (Teil jeder HA-Sicherung) und auf allen Geräten abgeglichen. Ohne Verbindung bleibt es auf diesem Gerät und wird später nachgereicht.</div>
@@ -760,4 +825,5 @@ window.addEventListener("online",()=>scheduleSync(0));
 window.__babyOnHass = () => { subscribe(); if(online!==true) scheduleSync(0); };
 setInterval(()=>{ if(document.visibilityState!=="hidden") sync(); }, (window.__babyApi&&window.__babyApi.poll)||60000);
 setInterval(()=>{ if(view==="heute" && document.visibilityState!=="hidden") softRender(); }, 60000);
-load(); setupPress(); render(); updSync(); subscribe(); sync();
+if(RO){ const mb = document.querySelector('nav button[data-v="mehr"]'); if(mb) mb.innerHTML = "<span>ℹ️</span>Info"; }
+load(); if(!RO) setupPress(); render(); updSync(); subscribe(); sync();

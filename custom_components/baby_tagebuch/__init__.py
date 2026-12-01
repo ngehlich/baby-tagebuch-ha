@@ -31,13 +31,14 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
+from . import gast
 from .erinnerungen import Erinnerungen, async_senden, ziele
 from .stillen import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"
@@ -62,6 +63,7 @@ class BabyStore:
         self.rev = 0
         self.records: dict[str, dict[str, Any]] = {}
         self.sent: dict[str, dict[str, Any]] = {}  # verschickte Erinnerungen (nur Server)
+        self.shares: dict[str, dict[str, Any]] = {}  # Gast-Links (nur Server)
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -69,9 +71,17 @@ class BabyStore:
             self.rev = int(data.get("rev", 0))
             self.records = data.get("records", {})
             self.sent = data.get("sent", {})
+            self.shares = data.get("shares", {})
+
+    def _data(self) -> dict[str, Any]:
+        return {"rev": self.rev, "records": self.records, "sent": self.sent, "shares": self.shares}
 
     async def async_save(self) -> None:
-        await self._store.async_save({"rev": self.rev, "records": self.records, "sent": self.sent})
+        await self._store.async_save(self._data())
+
+    def schedule_save(self) -> None:
+        """Speichern gebündelt etwas später (z. B. „zuletzt geöffnet“ eines Gast-Links)."""
+        self._store.async_delay_save(self._data, 60)
 
     def apply(
         self, changes: list[dict[str, Any]], who: dict[str, str] | None = None
@@ -184,9 +194,24 @@ async def ws_sync(
     connection.send_result(msg["id"], result)
 
 
-async def async_cmd(hass: HomeAssistant, cmd: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Befehle für die Einstellungen (Push-Ziele, Test-Push)."""
+async def async_cmd(
+    hass: HomeAssistant, cmd: str, data: dict[str, Any], who: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Befehle für die Einstellungen (Push-Ziele, Test-Push, Gast-Links)."""
     store: BabyStore | None = hass.data.get(DOMAIN)
+    if cmd in ("shares", "share_create", "share_revoke"):
+        if store is None:
+            raise ValueError("nicht geladen")
+        base = (app_url(hass) or "").removesuffix(APP_PATH) or None
+        neu = None
+        async with store.lock:
+            if cmd == "share_create":
+                neu = gast.anlegen(store, data.get("name", ""), data.get("days", 28), data.get("notes", True), who)
+            elif cmd == "share_revoke":
+                gast.widerrufen(store, data.get("id", ""))
+            if cmd != "shares":
+                await store.async_save()
+        return {"shares": gast.liste(store, base), "new": neu}
     if cmd == "targets":
         sent = sorted(((k, v) for k, v in (store.sent if store else {}).items()), key=lambda kv: -kv[1].get("t", 0))[:5]
         return {"targets": ziele(hass), "sent": [{"k": k, "t": v.get("t"), "msg": v.get("msg"), "n": v.get("n")} for k, v in sent]}
@@ -198,8 +223,12 @@ async def async_cmd(hass: HomeAssistant, cmd: str, data: dict[str, Any]) -> dict
 
 
 CMD_SCHEMA = {
-    vol.Required("cmd"): vol.In(["targets", "test_push"]),
+    vol.Required("cmd"): vol.In(["targets", "test_push", "shares", "share_create", "share_revoke"]),
     vol.Optional("targets", default=[]): vol.All([str], vol.Length(max=20)),
+    vol.Optional("name"): vol.All(str, vol.Length(max=60)),
+    vol.Optional("days", default=28): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+    vol.Optional("notes", default=True): bool,
+    vol.Optional("id"): vol.All(str, vol.Length(max=40)),
 }
 
 
@@ -208,7 +237,12 @@ CMD_SCHEMA = {
 async def ws_cmd(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    connection.send_result(msg["id"], await async_cmd(hass, msg["cmd"], msg))
+    try:
+        result = await async_cmd(hass, msg["cmd"], msg, who_from_user(connection.user))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "baby_tagebuch/info"})
@@ -245,7 +279,11 @@ class CmdView(HomeAssistantView):
 
     @RequestDataValidator(vol.Schema(CMD_SCHEMA))
     async def post(self, request: web.Request, data: dict[str, Any]) -> web.Response:
-        return self.json(await async_cmd(request.app[KEY_HASS], data["cmd"], data))
+        try:
+            result = await async_cmd(request.app[KEY_HASS], data["cmd"], data, who_from_user(request.get("hass_user")))
+        except ValueError as err:
+            return self.json_message(str(err), status_code=400)
+        return self.json(result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "baby_tagebuch/subscribe"})
@@ -274,6 +312,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         hass.http.register_view(SyncView())
         hass.http.register_view(CmdView())
+        hass.http.register_view(gast.GastView(DOMAIN))
         websocket_api.async_register_command(hass, ws_cmd)
         websocket_api.async_register_command(hass, ws_sync)
         websocket_api.async_register_command(hass, ws_subscribe)

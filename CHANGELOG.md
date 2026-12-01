@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.4.0
+
+- Gast-Zugang (z. B. für die Hebamme): unter *Mehr → Gast-Zugang* einen Link erstellen und per WhatsApp o. ä. teilen. Der Gast braucht kein Home-Assistant-Konto und kann nur ansehen (Heute, Verlauf, Wachstum, Statistik, Info mit Kind, Vorsorge, Impfungen, Meilensteinen)
+- Gast sieht keine Reaktionen, keine Bearbeiter/Änderungshistorie und keine Erinnerungs-Einstellungen; Notizen je Link wählbar, Meilensteine immer
+- Links laufen ab (1 Woche bis 3 Monate), lassen sich jederzeit widerrufen und zeigen „zuletzt geöffnet“; nach dem Widerrufen löscht die Gast-Seite die geladenen Daten
+
 ## 1.3.2
 
 - Behoben: Langes Drücken auf „Heute gegeben“ konnte auf Android zusätzlich das Häkchen umschalten (Kontextmenü hob den Klick-Schutz auf)

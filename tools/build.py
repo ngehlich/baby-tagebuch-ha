@@ -10,6 +10,7 @@ Quellen:
   src/auth.js       Anmeldung/Abgleich der Offline-App
   src/sw.js         Service Worker (__VERSION__)
   src/panel_shell.js  Web-Component für das HA-Panel
+  src/gast.js       Gast-Ansicht (nur lesen, Link mit Schlüssel)
 """
 import json
 from pathlib import Path
@@ -68,4 +69,28 @@ index = f"""<!doctype html>
 (APP / "auth.js").write_text(read("auth.js"))
 (APP / "app.js").write_text(f"/* Baby-Tagebuch {version} – Offline-App */\n" + js)
 (APP / "sw.js").write_text(read("sw.js").replace("__VERSION__", version))
+# ---------- Gast-Ansicht (nur lesen) ----------
+GAST = WWW / "gast"
+GAST.mkdir(exist_ok=True)
+gast = f"""<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ee">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-title" content="Baby-Tagebuch">
+<link rel="icon" href="../app/icon-192.png">
+<link rel="apple-touch-icon" href="../app/apple-touch-icon.png">
+<title>Baby-Tagebuch (Ansicht)</title>
+<style>{css}</style>
+</head>
+<body>{body}<script src="gast.js?v={version}"></script>
+<script src="../app/app.js?v={version}"></script>
+</body>
+</html>
+"""
+(GAST / "index.html").write_text(gast)
+(GAST / "gast.js").write_text(read("gast.js"))
 print(f"gebaut: {version} | panel {len(panel)} | app.js {len(js)}")

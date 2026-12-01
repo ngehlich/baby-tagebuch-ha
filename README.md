@@ -23,6 +23,10 @@ Eine Baby-Tagebuch-App als eigener Menüpunkt in Home Assistant. Die Daten liege
 - **Erinnerungen per Push** über die Home-Assistant-App (*Mehr → Erinnerungen*): Mahlzeit fällig, Still-Timer vergessen, tägliche Gaben, wenig nasse Windeln, Temperatur nachmessen (zu hoch oder zu niedrig). Startwerte nach gängigen Empfehlungen (AAP, WHO, DGKJ), alle einstellbar. Home Assistant prüft jede Minute und schickt jede Erinnerung pro Anlass einmal.
 - **Warnfarben:** gelb/orange/rot mit Begründung für Temperatur, Gewichtsverlust nach der Geburt, Perzentilen außerhalb P10–P90 bzw. P3–P97, Mahlzeiten und nasse Windeln in 24 h, auffällige Stuhlfarbe. Richtwerte, keine Diagnose.
 
+## Gast-Zugang (z. B. Hebamme)
+
+Unter *Mehr → Gast-Zugang* einen Link erstellen (Name, Gültigkeit, Notizen ja/nein) und teilen. Wer den Link hat, kann das Tagebuch **nur ansehen** – ohne Home-Assistant-Konto, ohne etwas eintragen oder ändern zu können. Reaktionen, „wer hat's eingetragen“ und Erinnerungen bleiben privat. Der Schlüssel steckt im `#`-Teil des Links (wird nicht in Server-Logs geschrieben), Links laufen ab und lassen sich jederzeit widerrufen. Voraussetzung: Home Assistant ist von außen erreichbar (z. B. Nabu Casa).
+
 ## Entwicklung
 
 Die App-Quellen liegen in `src/`; `python3 tools/build.py` erzeugt daraus das Panel und die Offline-App in `custom_components/baby_tagebuch/www/`.
