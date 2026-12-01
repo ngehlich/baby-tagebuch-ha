@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.4.1
+
+- Behoben: Gast-Links ließen sich im Home-Assistant-Panel nicht erstellen („expected str at 'id'“) – das Feld kollidierte mit der Nachrichtennummer der WebSocket-Verbindung; dadurch luden dort auch die Push-Ziele nicht
+
 ## 1.4.0
 
 - Gast-Zugang (z. B. für die Hebamme): unter *Mehr → Gast-Zugang* einen Link erstellen und per WhatsApp o. ä. teilen. Der Gast braucht kein Home-Assistant-Konto und kann nur ansehen (Heute, Verlauf, Wachstum, Statistik, Info mit Kind, Vorsorge, Impfungen, Meilensteinen)

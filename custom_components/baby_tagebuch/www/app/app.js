@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.4.0 – Offline-App */
+/* Baby-Tagebuch 1.4.1 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -498,7 +498,7 @@ async function shareSend(id, viaShare){ const s = (SHARES||[]).find(x=>x.id===id
   catch(e){ prompt("Link kopieren und verschicken:", u); } }
 async function revokeShare(id){ const s = (SHARES||[]).find(x=>x.id===id); if(!s) return;
   if(!confirm(s.active ? "Link für „"+s.name+"“ widerrufen? Er funktioniert danach sofort nicht mehr." : "Abgelaufenen Link entfernen?")) return;
-  try{ const r = await window.__babyApi.call("share_revoke", {id}); SHARES = r.shares||[]; const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); toast(s.active ? "Link widerrufen" : "Link entfernt"); }
+  try{ const r = await window.__babyApi.call("share_revoke", {share:id}); SHARES = r.shares||[]; const el = document.getElementById("shList"); if(el) el.innerHTML = shareListHtml(); toast(s.active ? "Link widerrufen" : "Link entfernt"); }
   catch(e){ toast("Hat nicht geklappt – Verbindung prüfen"); } }
 
 function korrText(ts){ const y=refAgeYears(ts); if(y==null) return ""; const d=Math.round(y*365.25);

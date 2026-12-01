@@ -38,7 +38,7 @@ from .stillen import async_register_services
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"
@@ -208,7 +208,7 @@ async def async_cmd(
             if cmd == "share_create":
                 neu = gast.anlegen(store, data.get("name", ""), data.get("days", 28), data.get("notes", True), who)
             elif cmd == "share_revoke":
-                gast.widerrufen(store, data.get("id", ""))
+                gast.widerrufen(store, data.get("share", ""))
             if cmd != "shares":
                 await store.async_save()
         return {"shares": gast.liste(store, base), "new": neu}
@@ -228,7 +228,7 @@ CMD_SCHEMA = {
     vol.Optional("name"): vol.All(str, vol.Length(max=60)),
     vol.Optional("days", default=28): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
     vol.Optional("notes", default=True): bool,
-    vol.Optional("id"): vol.All(str, vol.Length(max=40)),
+    vol.Optional("share"): vol.All(str, vol.Length(max=40)),
 }
 
 
