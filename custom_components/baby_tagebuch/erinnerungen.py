@@ -30,11 +30,19 @@ DEFAULTS: dict[str, Any] = {
     "meal": {"on": True, "h": 3},
     "feedlong": {"on": True, "min": 45},
     "daily": {"on": True, "time": "10:00"},
-    "wet": {"on": True, "min": 6, "fromDay": 5, "time": "20:00"},
+    "wet": {"on": True, "auto": True, "min": 6, "fromDay": 5, "time": "20:00"},
     "temp": {"on": True, "from": 37.6, "min": 60},
     "templow": {"on": True, "below": 36.5, "min": 30},
 }
 MAX_LATE_MS = 6 * 3600 * 1000  # ältere Anlässe nicht mehr nachträglich melden
+
+
+# Mindestzahl nasser Windeln je Lebenstag (CDC „Newborn Breastfeeding Basics“): Tag 1: 1, Tag 2: 2, Tag 3: 5, ab Tag 4: 6
+WET_MIN = (1, 2, 5, 6)
+
+
+def nass_soll(lebenstag: int) -> int:
+    return WET_MIN[min(max(lebenstag, 1), 4) - 1]
 
 
 def settings(records: dict[str, Any]) -> dict[str, Any]:
@@ -125,9 +133,13 @@ def faellig(records: dict[str, Any], now_ms: float, now: datetime) -> list[tuple
         except ValueError:
             birth = None
     if c.get("on") and birth and _after(now, c.get("time", "20:00")):
-        if (now - birth).total_seconds() / 86400 >= _num(c.get("fromDay"), 5):
+        alter = (now - birth).total_seconds() / 86400
+        if c.get("auto", True):
+            soll = nass_soll(int(alter) + 1) if alter >= 0 else None
+        else:
+            soll = int(_num(c.get("min"), 6)) if alter >= _num(c.get("fromDay"), 5) else None
+        if soll:
             wet = sum(1 for e in evs if e.get("type") == "diaper" and e.get("wet") and e.get("start", 0) >= now_ms - 864e5)
-            soll = int(_num(c.get("min"), 6))
             if wet < soll:
                 out.append((f"wet:{day}", f"Erst {wet} nasse Windel{'n' if wet != 1 else ''} in 24 h (Richtwert mind. {soll}). Auf ausreichendes Trinken achten – bei Sorge Hebamme oder Kinderarzt fragen."))
 

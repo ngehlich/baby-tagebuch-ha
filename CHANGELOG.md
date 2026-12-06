@@ -1,6 +1,15 @@
 # Änderungen
 
-## 1.5.0
+## 1.6.0
+
+- Richtwerte passen sich dem Alter an (Quellen: CDC „Newborn Breastfeeding Basics“, KidsHealth/Nemours „Breastfeeding FAQs“):
+  - Nasse Windeln nach Lebenstag: Tag 1 mind. 1, Tag 2 mind. 2, Tag 3 mind. 5, ab Tag 4 mind. 6
+  - Stuhl in der 1. Woche: Tag 1 mind. 1, Tag 2–7 mind. 3 (danach sehr unterschiedlich, keine Bewertung)
+  - Mahlzeiten: 1. Monat 8–12, mit 1–2 Monaten 7–9 in 24 h, danach nach Bedarf ohne feste Zahl
+  - Ø Abstand nur noch im 1. Monat bewertet (dort meist alle 1,5–3 h)
+- Push-Erinnerung „wenig nasse Windeln“ nutzt standardmäßig den Richtwert nach Lebenstag (abschaltbar, dann wie bisher feste Zahl ab Tag X)
+- Hinweis bei der Mahlzeiten-Erinnerung, was im aktuellen Alter üblich ist
+
 
 - Hinweis oben auf *Heute*, wenn ein Gast-Link morgen abläuft oder abgelaufen ist (bis 3 Tage danach) – mit „Verlängern“ direkt im Hinweis
 - Gast-Links verlängern (+4 Wochen ab jetzt): der Link bleibt gleich, die Hebamme muss nichts Neues bekommen
