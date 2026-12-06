@@ -1,6 +1,11 @@
 # Änderungen
 
-## 1.6.0
+## 1.7.0
+
+- Verlauf übersichtlicher: die letzten 3 Tage wie bisher, Tag 4–7 als kurze Tageszusammenfassung, ältere Einträge als Wochenzusammenfassung (Ø pro Tag) – jeweils aufklappbar mit allen Einträgen wie bisher
+- Zusammenfassung zeigt Mahlzeiten (Brust/Flasche, Ø Stilldauer, ml), Windeln, Schlaf, Temperatur von–bis, Gewicht, Medikamente, Impfungen, Meilensteine und Notizen; auffällige Tage/Wochen farbig mit „x auffällig“
+- Filter im Verlauf gelten auch für die Zusammenfassungen
+
 
 - Richtwerte passen sich dem Alter an (Quellen: CDC „Newborn Breastfeeding Basics“, KidsHealth/Nemours „Breastfeeding FAQs“):
   - Nasse Windeln nach Lebenstag: Tag 1 mind. 1, Tag 2 mind. 2, Tag 3 mind. 5, ab Tag 4 mind. 6

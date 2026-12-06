@@ -86,3 +86,15 @@ body.night .sev-y{--sev:#c9a227}body.night .sev-o{--sev:#e07b2a}body.night .sev-
 .remrow{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px;margin:12px 0;line-height:2}
 .remrow .mute{line-height:1.3}
 .remrow input[type=checkbox]{flex:0 0 22px;margin-top:6px}
+
+.vg{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:8px 0;overflow:hidden}
+.vg.sev-y,.vg.sev-o,.vg.sev-r{box-shadow:inset 5px 0 0 var(--sev)}
+.vg>summary{list-style:none;cursor:pointer;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.vg>summary::-webkit-details-marker{display:none}
+.vg>summary .vgh{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}
+.vg>summary .vgh::before{content:"▸";color:var(--mute);margin-right:4px;transition:transform .15s}
+.vg[open]>summary .vgh::before{transform:rotate(90deg)}
+.vg .vgc{margin-left:auto;font-size:13px}
+.vg .vgs{font-size:14px;color:var(--ink);line-height:1.45}
+.vg .vgb{padding:0 8px 8px}
+.vg .vgb .day{margin-top:10px}

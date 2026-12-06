@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.6.0 – Offline-App */
+/* Baby-Tagebuch 1.7.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -617,15 +617,62 @@ function avgInterval(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type=
 function lastGrowth(field){ for(let i=S.events.length-1;i>=0;i--){ const e=S.events[i]; if(e.type==="growth"&&e[field]) return e; } return null; }
 function quickDiaper(w,s){ addEvent({type:"diaper",start:Date.now(),wet:!!w,stool:!!s}); render(); }
 
+/* Verlauf: letzte 3 Tage ausgeklappt, ältere Tage (bis 7 Tage) als Tages-, davor als Wochen-Zusammenfassung – aufklappbar. */
+const vOpen = new Set();
+const VL_FULL = 3, VL_DAYS = 7;
+function sod0(ts){ const d=new Date(ts); d.setHours(0,0,0,0); return d.getTime(); }
+function mon0(ts){ const d=new Date(sod0(ts)); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d.getTime(); }
+function kw(ts){ const d=new Date(sod0(ts)); d.setDate(d.getDate()+3-((d.getDay()+6)%7)); const j=new Date(d.getFullYear(),0,4); return 1+Math.round(((d-j)/864e5-3+((j.getDay()+6)%7))/7); }
+const dm = ts => new Date(ts).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"});
+function vlEvents(){ return S.events.filter(e=>!filter||e.type===filter).slice().reverse(); }
+function vlItem(e){ const x=sevEvent(e), rx=rxBubble(e.id);
+  return `<div class="item${sevCls(x)}${rx?" has-rx":""}" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}${x?"<br>"+sevChip(x):""}</span>${rx}</div>`; }
+function vlDayHead(ts){ return `<div class="day">${fmtD(ts)}${birthTs()?" · "+ageText(ts):""}</div>`; }
+function vlItems(evs, heads){ let h="", last=""; for(const e of evs){ const dk=dayKey(e.start); if(heads && dk!==last){ last=dk; h+=vlDayHead(e.start); } h+=vlItem(e); } return h; }
+function vlSum(evs, days){ // kurze Zusammenfassung; bei days>1 Durchschnitt pro Tag
+  const c=t=>evs.filter(e=>e.type===t), f=c("feed"), b=c("bottle"), dz=c("diaper"), sl=c("sleep").filter(e=>e.end), t=c("temp").map(e=>num(e.c)).filter(v=>v!=null);
+  const per=v=>days>1 ? String(Math.round(v/days*10)/10).replace(".",",") : v, out=[];
+  if(f.length||b.length){ const ml=b.reduce((a,e)=>a+(+e.ml||0),0), fs=f.reduce((a,e)=>a+(e.L||0)+(e.R||0),0);
+    out.push(`🍼 ${per(f.length+b.length)}× Mahlzeit${f.length&&b.length?` (${per(f.length)}× Brust · ${per(b.length)}× Fl.)`:""}${f.length?` · Ø ${durMin(fs/f.length)}`:""}${ml?` · ${days>1?Math.round(ml/days):ml} ml`:""}`); }
+  if(c("pump").length){ const ml=c("pump").reduce((a,e)=>a+(+e.mlL||0)+(+e.mlR||0),0); out.push(`🥛 ${per(c("pump").length)}× abgepumpt${ml?" · "+(days>1?Math.round(ml/days):ml)+" ml":""}`); }
+  if(dz.length) out.push(`🧷 ${per(dz.filter(e=>e.wet).length)}× nass · ${per(dz.filter(e=>e.stool).length)}× Stuhl`);
+  if(sl.length){ const sec=sl.reduce((a,e)=>a+(e.end-e.start)/1000,0); out.push(`😴 ${durMin(sec/days)} Schlaf`); }
+  if(t.length) out.push(`🌡️ ${t.length>1?String(Math.min(...t)).replace(".",",")+"–":""}${String(Math.max(...t)).replace(".",",")} °C`);
+  const g=c("growth").filter(e=>e.weight); if(g.length){ const w=g[0].weight, w0=g[g.length-1].weight; out.push(`⚖️ ${w} g${g.length>1&&w!==w0?` (${w>w0?"+":""}${w-w0} g)`:""}`); }
+  if(c("med").length) out.push(`💊 ${c("med").length}× ${[...new Set(c("med").map(e=>e.name).filter(Boolean))].slice(0,2).map(esc).join(", ")}`);
+  if(c("vacc").length) out.push(`💉 ${c("vacc").map(e=>esc(e.name||"Impfung")).join(", ")}`);
+  const ms=c("note").filter(e=>e.milestone), no=c("note").length-ms.length;
+  if(ms.length) out.push(`⭐ ${ms.map(e=>esc(e.text)).join(", ")}`);
+  if(no) out.push(`📝 ${no} Notiz${no>1?"en":""}`);
+  const sev=evs.map(sevEvent).filter(Boolean), rxn=evs.filter(e=>rxBubble(e.id)).length;
+  return { html: out.join(" · ") || `${evs.length} Einträge`, sev: sev.length ? worst(...sev) : null, n: sev.length, rx: rxn }; }
+function vlGroup(key, label, sub, evs, days){ const s=vlSum(evs, days), open=vOpen.has(key);
+  return `<details class="vg${s.sev?sevCls(s.sev):""}" data-g="${key}" ${open?"open":""} ontoggle="vlToggle(this)">
+    <summary><span class="vgh"><b>${label}</b>${sub?` <span class="mute">· ${sub}</span>`:""}<span class="vgc mute">${evs.length} Einträge${s.n?` · <span class="sevchip sev-${s.sev.s}">${s.n} auffällig</span>`:""}${s.rx?` · 💬 ${s.rx}`:""}</span></span>
+    <span class="vgs">${days>1?"Ø pro Tag: ":""}${s.html}</span></summary>
+    <div class="vgb">${open?vlItems(evs, days>1):""}</div></details>`; }
+function vlRange(key){ const [k,ts]=key.split(":"), a=+ts, b=k==="w"?a+7*864e5:a+864e5; let lim=sod0(Date.now())-(VL_DAYS-1)*864e5; if(k==="d") lim=Infinity;
+  return vlEvents().filter(e=>e.start>=a&&e.start<Math.min(b,lim)); }
+function vlToggle(el){ const key=el.dataset.g; if(el.open){ vOpen.add(key); const body=el.querySelector(".vgb"); if(!body.innerHTML) body.innerHTML=vlItems(vlRange(key), key[0]==="w"); if(RO) roStrip(body); }
+  else vOpen.delete(key); }
 function vVerlauf(){
   let h=`<div class="chips"><button class="chip ${!filter?"on":""}" onclick="setFilter('')">Alle</button>${Object.entries(TYPES).map(([k,t])=>`<button class="chip ${filter===k?"on":""}" onclick="setFilter('${k}')">${t.ic} ${t.n}</button>`).join("")}</div><div class="list">`;
-  const evs=S.events.filter(e=>!filter||e.type===filter).slice().reverse();
+  const evs=vlEvents();
   if(!evs.length) h+=`<p class="mute">Noch keine Einträge.</p>`;
-  let last=""; let n=0;
-  for(const e of evs){ if(++n>400) { h+=`<p class="mute">Ältere Einträge: siehe Export.</p>`; break; }
-    const dk=dayKey(e.start); if(dk!==last){ last=dk; h+=`<div class="day">${fmtD(e.start)}${birthTs()?" · "+ageText(e.start):""}</div>`; }
-    const x=sevEvent(e), rx=rxBubble(e.id);
-    h+=`<div class="item${sevCls(x)}${rx?" has-rx":""}" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}${x?"<br>"+sevChip(x):""}</span>${rx}</div>`; }
+  const today=sod0(Date.now()), full=today-(VL_FULL-1)*864e5, dayLim=today-(VL_DAYS-1)*864e5;
+  // 1) letzte 3 Tage komplett
+  h+=vlItems(evs.filter(e=>e.start>=full), true);
+  // 2) Tage bis eine Woche zurück: Tageszusammenfassung
+  const old=evs.filter(e=>e.start<full);
+  const days=new Map(), weeks=new Map();
+  for(const e of old){ if(e.start>=dayLim){ const k=sod0(e.start); (days.get(k)||days.set(k,[]).get(k)).push(e); }
+    else { const k=mon0(e.start); (weeks.get(k)||weeks.set(k,[]).get(k)).push(e); } }
+  if(days.size||weeks.size) h+=`<div class="day">Ältere Tage – zum Aufklappen antippen</div>`;
+  for(const [k,list] of days) h+=vlGroup("d:"+k, fmtD(k), birthTs()?ageText(k):"", list, 1);
+  const b0 = birthTs()!=null ? sod0(birthTs()) : null;
+  for(const [k,list] of weeks){ const a=Math.max(k, b0??sod0(list[list.length-1].start)), z=Math.min(k+6*864e5, dayLim-864e5);
+    const nd=Math.max(1, Math.round((z-a)/864e5)+1);
+    h+=vlGroup("w:"+k, `KW ${kw(k)} · ${dm(a)}–${dm(z)}`, nd<7?nd+" Tage":"", list, nd); }
   if(evs.length && !RO) h+=`<p class="mute">Lange drücken (oder Rechtsklick): wer hat's eingetragen, Reaktion senden.</p>`;
   return h+`</div>`;
 }
