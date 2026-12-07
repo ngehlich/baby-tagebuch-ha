@@ -38,7 +38,7 @@ from .stillen import async_register_services
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "baby_tagebuch"
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 STORAGE_VERSION = 1
 PANEL_URL = "baby-tagebuch"
 STATIC_BASE = "/baby_tagebuch_static"

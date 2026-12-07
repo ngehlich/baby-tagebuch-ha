@@ -124,9 +124,18 @@ def plane(records: dict[str, Any], aktion: str, seite: str | None, now: int) -> 
                 feed["segs"][-1]["end"] = now
         feed["segs"].append({"side": side, "start": now, "end": None})
         active["feed"] = feed
+        schlaf = None
+        if neu and isinstance(active.get("sleep"), (int, float)) and active["sleep"] < now:
+            # Stillen und Schlafen gleichzeitig geht nicht: laufenden Schlaf beenden
+            sid = _uid(now) + "s"
+            changes.append({"k": "e:" + sid, "u": now, "v": {"type": "sleep", "start": active["sleep"], "end": now, "id": sid}})
+            schlaf = now - active["sleep"]
+            active["sleep"] = None
         changes.append({"k": "active", "u": now, "v": active})
         if neu:
             msg = f"Stillen {NAME[side]} gestartet."
+            if schlaf is not None:
+                msg += f" Schlaf nach {_minuten(schlaf)} beendet."
             if vorher:
                 msg += f" Letzte Mahlzeit vor {_minuten(now - (vorher.get('end') or vorher['start']))}."
         else:

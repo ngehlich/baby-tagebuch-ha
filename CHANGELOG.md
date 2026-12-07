@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.7.1
+
+- Stillen starten beendet einen laufenden Schlaf automatisch und trägt ihn ein (in der App und per Alexa – Alexa sagt dann z. B. „Schlaf nach 1 Stunde 35 Minuten beendet“)
+
 ## 1.7.0
 
 - Verlauf übersichtlicher: die letzten 3 Tage wie bisher, Tag 4–7 als kurze Tageszusammenfassung, ältere Einträge als Wochenzusammenfassung (Ø pro Tag) – jeweils aufklappbar mit allen Einträgen wie bisher

@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.7.0 – Offline-App */
+/* Baby-Tagebuch 1.7.1 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -427,7 +427,8 @@ function feedSides(f){ let L=0,R=0; const now=Date.now();
   for(const s of f.segs){ const t=((s.end||now)-s.start)/1000; if(s.side==="L") L+=t; else R+=t; } return {L,R}; }
 function feedStart(side){
   const f=S.active.feed;
-  if(!f){ S.active.feed={segs:[{side,start:Date.now(),end:null}]}; }
+  if(!f){ S.active.feed={segs:[{side,start:Date.now(),end:null}]};
+    if(S.active.sleep){ const a=S.active.sleep, b=Date.now(); S.active.sleep=null; addEvent({type:"sleep",start:a,end:b}); toast("Schlaf beendet nach "+durMin((b-a)/1000)); } }
   else { const cur=f.segs[f.segs.length-1];
     if(cur && !cur.end){ if(cur.side===side){ save(); render(); return; } cur.end=Date.now(); }
     f.segs.push({side,start:Date.now(),end:null}); }
