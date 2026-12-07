@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.7.2
+
+- Verlauf: bleibt von einer Kalenderwoche nur ein einzelner Tag übrig, erscheint er als Tageskarte statt als „Woche“
+
 ## 1.7.1
 
 - Stillen starten beendet einen laufenden Schlaf automatisch und trägt ihn ein (in der App und per Alexa – Alexa sagt dann z. B. „Schlaf nach 1 Stunde 35 Minuten beendet“)

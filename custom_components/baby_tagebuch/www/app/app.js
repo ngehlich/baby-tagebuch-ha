@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.7.1 – Offline-App */
+/* Baby-Tagebuch 1.7.2 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -673,7 +673,8 @@ function vVerlauf(){
   const b0 = birthTs()!=null ? sod0(birthTs()) : null;
   for(const [k,list] of weeks){ const a=Math.max(k, b0??sod0(list[list.length-1].start)), z=Math.min(k+6*864e5, dayLim-864e5);
     const nd=Math.max(1, Math.round((z-a)/864e5)+1);
-    h+=vlGroup("w:"+k, `KW ${kw(k)} · ${dm(a)}–${dm(z)}`, nd<7?nd+" Tage":"", list, nd); }
+    if(nd===1) h+=vlGroup("d:"+sod0(list[0].start), fmtD(list[0].start), b0!=null?ageText(sod0(list[0].start)):"", list, 1);
+    else h+=vlGroup("w:"+k, `KW ${kw(k)} · ${dm(a)}–${dm(z)}`, nd<7?nd+" Tage":"", list, nd); }
   if(evs.length && !RO) h+=`<p class="mute">Lange drücken (oder Rechtsklick): wer hat's eingetragen, Reaktion senden.</p>`;
   return h+`</div>`;
 }
