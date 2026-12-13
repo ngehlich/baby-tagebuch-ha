@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.8.0 – Offline-App */
+/* Baby-Tagebuch 1.8.1 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -597,7 +597,8 @@ function vHeute(){
   const sT=!ltOld ? sTv : sTv ? sv("y","letzte Messung ("+ltDay+") war auffällig: "+sTv.why+" – nochmal messen") : (lt0!=null&&lt0<=28 ? sv("y","letzte Messung ist von "+ltDay+" – nochmal messen") : null);
   const tile=(x,inner)=>`<div class="${sevCls(x).trim()}"${sevTip(x)}>${inner}</div>`;
   h+=`<div class="card"><h2>LETZTE 24 STUNDEN</h2><div class="stat">
-    ${tile(sMeals,`Mahlzeiten<b>${meals}</b><span class="mute">${feeds24.length}× Brust${bottles24.length?" · "+bottles24.length+"× Flasche":""}${ns24?` (${ns24}× Nachschlag)`:""}${mn?" · Richtwert "+mn.txt:""}</span>`)}
+    ${tile(sMeals,`Mahlzeiten<b>${meals}</b><span class="mute">${(()=>{ const sm=ms24.filter(m=>m.items.some(e=>e.type==="feed")), smb=sm.filter(m=>m.items.some(e=>e.type==="bottle")).length, bo=ms24.length-sm.length, u=feeds24.length+bottles24.length;
+      return [sm.length?`${sm.length}× Stillen${smb?` (${smb}× mit Flasche)`:""}`:"", bo?`${bo}× Flasche`:"", u!==ms24.length?`${u} Einheiten`:""].filter(Boolean).join(" · "); })()}${mn?" · Richtwert "+mn.txt:""}</span>`)}
     <div>Stilldauer<b>${durMin(fsec)}</b><span class="mute">Ø ${fm24?durMin(fsec/fm24):"–"} je Stillmahlzeit</span></div>
     ${tile(sIvl,`Ø Abstand<b>${avgInterval(d24)}</b><span class="mute">Beginn zu Beginn</span>`)}
     ${tile(sWet,`Nasse Windeln<b>${wet24}</b><span class="mute">${wn?"Richtwert ≥ "+wn+(lt0<=4?" (Tag "+lt0+")":""):"in 24 h"}</span>`)}
@@ -647,7 +648,19 @@ function vlEvents(){ return S.events.filter(e=>!filter||e.type===filter).slice()
 function vlItem(e){ const x=sevEvent(e), rx=rxBubble(e.id);
   return `<div class="item${sevCls(x)}${rx?" has-rx":""}" ${mk("e:"+e.id)} onclick="sheetEdit('${e.id}')"><span class="ic">${TYPES[e.type]?.ic||"•"}</span><span class="t">${fmtT(e.start)}</span><span class="d">${evDesc(e)}${x?"<br>"+sevChip(x):""}</span>${rx}</div>`; }
 function vlDayHead(ts){ return `<div class="day">${fmtD(ts)}${birthTs()?" · "+ageText(ts):""}</div>`; }
-function vlItems(evs, heads){ let h="", last=""; for(const e of evs){ const dk=dayKey(e.start); if(heads && dk!==last){ last=dk; h+=vlDayHead(e.start); } h+=vlItem(e); } return h; }
+/* Mahlzeit aus mehreren Einheiten (Brust, Flasche … mit < 30 min Pause) als eine Blase mit den Einheiten darunter */
+function vlMeal(m){ const f=m.items.filter(e=>e.type==="feed"), b=m.items.filter(e=>e.type==="bottle");
+  const L=f.reduce((a,e)=>a+(e.L||0),0), R=f.reduce((a,e)=>a+(e.R||0),0), ml=b.reduce((a,e)=>a+(+e.ml||0),0), parts=[];
+  if(f.length) parts.push(`Stillen ${durMin(L+R)}${L&&R?` (L ${durMin(L)} · R ${durMin(R)})`:""}`);
+  if(b.length) parts.push(`Fläschchen ${ml} ml`);
+  return `<div class="meal"><div class="mealh"><span class="ic">🍽️</span><span class="t">${fmtT(m.start)}</span><span class="d"><b>Mahlzeit</b> bis ${fmtT(m.end)} · ${m.items.length} Einheiten<br><span class="mute">${parts.join(" · ")}</span></span></div>
+    <div class="mealb">${m.items.map(vlItem).join("")}</div></div>`; }
+function vlItems(evs, heads){ let h="", last=""; const grp=new Map(), done=new Set();
+  for(const m of mealsOf(evs)) if(m.items.length>1) for(const e of m.items) grp.set(e.id, m);
+  for(const e of evs){ const m=grp.get(e.id); if(m && done.has(m)) continue;
+    const dk=dayKey(e.start); if(heads && dk!==last){ last=dk; h+=vlDayHead(e.start); }
+    if(m){ done.add(m); h+=vlMeal(m); } else h+=vlItem(e); }
+  return h; }
 function vlSum(evs, days){ // kurze Zusammenfassung; bei days>1 Durchschnitt pro Tag
   const c=t=>evs.filter(e=>e.type===t), f=c("feed"), b=c("bottle"), dz=c("diaper"), sl=c("sleep").filter(e=>e.end), t=c("temp").map(e=>num(e.c)).filter(v=>v!=null);
   const per=v=>days>1 ? String(Math.round(v/days*10)/10).replace(".",",") : v, out=[];
