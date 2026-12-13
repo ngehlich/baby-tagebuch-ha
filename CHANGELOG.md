@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.8.0
+
+- Mahlzeiten zusammenfassen: beginnt eine Mahlzeit weniger als 30 min nach dem Ende der vorigen (Flasche direkt nach dem Stillen, zweite Seite, erneutes Anlegen), zählt sie als **eine** Mahlzeit – wie in der Stillforschung (Kent et al., Pediatrics 2006). Gilt für Kachel, Ø Abstand, Statistik, Verlauf-Zusammenfassungen und die Erinnerung „Mahlzeit fällig“. Einträge bleiben einzeln; Pause unter *Mehr* einstellbar (0 = nie zusammenfassen)
+- Stilldauer Ø jetzt je Stillmahlzeit
+- Temperatur: letzte Messung wird immer angezeigt (mit „gestern“, „vorgestern“ oder Datum). Ab 24 h alt gelb mit „nochmal messen?“ – in den ersten 4 Wochen immer, danach nur, wenn die letzte Messung auffällig war
+
 ## 1.7.2
 
 - Verlauf: bleibt von einer Kalenderwoche nur ein einzelner Tag übrig, erscheint er als Tageskarte statt als „Woche“

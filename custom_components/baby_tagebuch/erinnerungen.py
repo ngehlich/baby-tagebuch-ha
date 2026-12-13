@@ -27,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "targets": [],
+    "mealGap": {"min": 30},
     "meal": {"on": True, "h": 3},
     "feedlong": {"on": True, "min": 45},
     "daily": {"on": True, "time": "10:00"},
@@ -43,6 +44,24 @@ WET_MIN = (1, 2, 5, 6)
 
 def nass_soll(lebenstag: int) -> int:
     return WET_MIN[min(max(lebenstag, 1), 4) - 1]
+
+
+def mahlzeit_start(evs: list[dict[str, Any]], gap_min: float) -> float | None:
+    """Beginn der letzten Mahlzeit. Folgt ein Eintrag weniger als gap_min nach dem Ende des vorigen
+    (Flasche nach dem Stillen, zweite Seite …), gehört er zur selben Mahlzeit (Kent et al., Pediatrics 2006)."""
+    l = sorted((e for e in evs if e.get("type") in ("feed", "bottle")), key=lambda e: e.get("start", 0))
+    if not l:
+        return None
+    gap = gap_min * 60000
+    start = end = None
+    for e in l:
+        s0 = e.get("start", 0)
+        e0 = e.get("end") or s0
+        if start is None or s0 - end >= gap:
+            start, end = s0, e0
+        else:
+            end = max(end, e0)
+    return start
 
 
 def settings(records: dict[str, Any]) -> dict[str, Any]:
@@ -98,9 +117,8 @@ def faellig(records: dict[str, Any], now_ms: float, now: datetime) -> list[tuple
     # 1) Mahlzeit fällig
     c = cfg["meal"]
     if c.get("on") and not feed:
-        starts = [e.get("start", 0) for e in evs if e.get("type") in ("feed", "bottle")]
-        if starts:
-            last = max(starts)
+        last = mahlzeit_start(evs, _num(cfg["mealGap"].get("min"), 30))
+        if last is not None:
             due = last + _num(c.get("h"), 3) * 3600e3
             if due <= now_ms < due + MAX_LATE_MS:
                 out.append((f"meal:{int(last)}", f"Nächste Mahlzeit fällig – die letzte hat vor {_hm(now_ms - last)} begonnen ({_uhr(last)} Uhr)."))

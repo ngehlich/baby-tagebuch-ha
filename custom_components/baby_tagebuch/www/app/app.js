@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.7.2 – Offline-App */
+/* Baby-Tagebuch 1.8.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -224,6 +224,7 @@ function worst(...a){ const o = {y:1, o:2, r:3}; return a.filter(Boolean).sort((
 const sevCls = x => x ? " sev-"+x.s : "";
 const sevTip = x => x ? ` title="${esc(x.why)}"` : "";
 const sevChip = x => x ? `<span class="sevchip sev-${x.s}">${esc(x.why)}</span>` : "";
+function tagWort(ts){ const d=Math.round((sod0(Date.now())-sod0(ts))/864e5); return d===0?"heute":d===1?"gestern":d===2?"vorgestern":new Date(ts).toLocaleDateString("de-DE",{weekday:"short"})+" "+new Date(ts).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}); }
 function sevTemp(c, ts){ c = num(c); if(c==null) return null; const ad = ageDays(ts), baby = ad!=null && ad<91;
   if(c>=38.5) return sv("r","hohes Fieber (≥ 38,5 °C)");
   if(c>=38) return baby ? sv("r","Fieber unter 3 Monaten – ärztlich abklären") : sv("o","Fieber (≥ 38 °C)");
@@ -254,12 +255,24 @@ function sevEvent(e){
   return null; }
 
 /* ===== Erinnerungen ===== */
-const REM_DEF = {targets:[], meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,auto:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}, templow:{on:true,below:36.5,min:30}};
+const REM_DEF = {targets:[], mealGap:{min:30}, meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,auto:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}, templow:{on:true,below:36.5,min:30}};
+/* Mahlzeiten zusammenfassen: beginnt eine Mahlzeit weniger als 30 min nach dem Ende der vorigen, zählt sie mit
+   (Kent et al., Pediatrics 2006;117:e387 – „Meal“ = gepaarte/gehäufte Stillmahlzeiten mit < 30 min Pause; nach Hörnell et al.).
+   Wir wenden das auch auf eine Flasche direkt nach dem Stillen an. Einträge bleiben einzeln, nur die Zählung ändert sich. */
+function mealGapMs(){ const g = num((S.rem && S.rem.mealGap || {}).min); return (g==null ? 30 : g) * 6e4; }
+function mealsOf(evs){ const l = evs.filter(e=>e.type==="feed"||e.type==="bottle").slice().sort((a,b)=>a.start-b.start), out = [], gap = mealGapMs();
+  for(const e of l){ const end = e.end||e.start, m = out[out.length-1];
+    if(m && e.start - m.end < gap){ m.items.push(e); if(end > m.end) m.end = end; } else out.push({start:e.start, end, items:[e]}); }
+  return out; }
+function mealsIn(a, b){ // Mahlzeiten, die im Zeitraum beginnen; Nachbarn davor werden mit betrachtet
+  const all = mealsOf(S.events.filter(e=>(e.type==="feed"||e.type==="bottle") && e.start>=a-6*36e5 && e.start<(b??Infinity)));
+  return all.filter(m=>m.start>=a); }
+function nachschlag(ms){ return ms.reduce((n,m)=>n+m.items.length-1, 0); }
 function remCfg(){ const v = S.rem||{}, o = {}; for(const [k,d] of Object.entries(REM_DEF)) o[k] = Array.isArray(d) ? (Array.isArray(v[k])?v[k]:d) : Object.assign({}, d, v[k]||{}); return o; }
 function afterHM(hm){ const [h,m] = String(hm||"0:0").split(":").map(Number), d = new Date(); return d.getHours()*60+d.getMinutes() >= (h||0)*60+(m||0); }
 function dueReminders(){ const c = remCfg(), now = Date.now(), out = [];
-  if(c.meal.on && !S.active.feed){ const st = S.events.filter(e=>e.type==="feed"||e.type==="bottle").map(e=>e.start);
-    if(st.length){ const last = Math.max(...st), due = last + (num(c.meal.h)??3)*36e5; if(now>=due && now<due+6*36e5) out.push("🍼 Nächste Mahlzeit fällig – die letzte begann "+ago(last)+" ("+fmtT(last)+")"); } }
+  if(c.meal.on && !S.active.feed){ const ms = mealsIn(now-3*864e5);
+    if(ms.length){ const last = ms[ms.length-1].start, due = last + (num(c.meal.h)??3)*36e5; if(now>=due && now<due+6*36e5) out.push("🍼 Nächste Mahlzeit fällig – die letzte begann "+ago(last)+" ("+fmtT(last)+")"); } }
   if(c.feedlong.on && S.active.feed && S.active.feed.segs.length){ const st = S.active.feed.segs[0].start; if(now-st >= (num(c.feedlong.min)??45)*6e4) out.push("⏱️ Still-Timer läuft seit "+durMin((now-st)/1000)+" – vergessen zu beenden?"); }
   if(c.daily.on && afterHM(c.daily.time)){ const d = S.daily[dayKey(now)]||{}, f = S.dailyItems.filter(i=>!d[i]); if(f.length) out.push("💊 Heute noch nicht abgehakt: "+f.map(esc).join(", ")); }
   if(c.wet.on && afterHM(c.wet.time)){ const ad = ageDays(now), soll = c.wet.auto!==false ? wetNorm(now) : (ad!=null && ad >= (num(c.wet.fromDay)??5) ? num(c.wet.min)??6 : null);
@@ -280,6 +293,7 @@ function remCard(){ const c = remCfg();
   return `<div class="card"><h2>ERINNERUNGEN (PUSH)</h2>
   <label>Push an diese Handys (Home-Assistant-App)</label><div id="remTargets">${remTargetsHtml(c.targets)}</div>
   ${c.targets.length?"":`<div class="sevbox sev-y">Noch kein Handy gewählt – Erinnerungen erscheinen dann nur hier in der App.</div>`}
+  <div class="remrow"><span style="margin-left:0">Als <b>eine</b> Mahlzeit zählen, wenn die nächste weniger als ${inp("rMealGap",c.mealGap.min,48)} min nach dem Ende beginnt (z. B. Flasche direkt nach dem Stillen, zweite Seite, erneutes Anlegen)<br><span class="mute">Startwert 30 min wie in der Stillforschung (Kent et al., Pediatrics 2006). Die Einträge bleiben einzeln, nur die Zählung ändert sich. 0 = nie zusammenfassen.</span></span></div>
   ${row("rMeal",c.meal.on,`Mahlzeit fällig nach ${inp("rMealH",String(c.meal.h).replace(".",","),48)} h`,`Startwert 3 h: im 1. Monat 8–12× in 24 h, etwa alle 1,5–3 h; mit 1–2 Monaten 7–9× (KidsHealth/Nemours, CDC)${(()=>{ const t = lebenstag(Date.now()); return t>28 && t<=61 ? " – jetzt im 2. Monat: 7–9× in 24 h entspricht etwa alle 3–3,5 h" : t>61 ? " – nach 2 Monaten gibt es keine feste Zahl mehr, gestillt wird nach Bedarf" : ""; })()}`)}
   ${row("rFeed",c.feedlong.on,`Still-Timer läuft länger als ${inp("rFeedMin",c.feedlong.min,56)} min`,"Startwert 45 min: eine Stillmahlzeit dauert meist 10–45 min")}
   ${row("rDaily",c.daily.on,`Tägliche Gaben um ${inp("rDailyT",c.daily.time,96,"time")}, falls nicht abgehakt`,"z. B. Vitamin D – täglich im 1. Lebensjahr (DGKJ)")}
@@ -295,7 +309,7 @@ async function loadTargets(){ const api = window.__babyApi; if(!api || !api.call
     const s = document.getElementById("remSent"); if(s && REM_SENT.length) s.innerHTML = "Zuletzt verschickt:<br>"+REM_SENT.map(x=>when(x.t)+" – "+esc(x.msg)).join("<br>");
   }catch(e){ console.warn("Baby-Tagebuch: Push-Ziele", e); } }
 function saveRem(){ const v = id => document.getElementById(id), n = (id,d) => num(v(id).value) ?? d, on = id => v(id).checked;
-  S.rem = {targets:[...document.querySelectorAll(".remT:checked")].map(x=>x.value),
+  S.rem = {targets:[...document.querySelectorAll(".remT:checked")].map(x=>x.value), mealGap:{min:Math.max(0, Math.min(120, n("rMealGap",30)))},
     meal:{on:on("rMeal"), h:n("rMealH",3)}, feedlong:{on:on("rFeed"), min:n("rFeedMin",45)},
     daily:{on:on("rDaily"), time:v("rDailyT").value||"10:00"},
     wet:{on:on("rWet"), auto:on("rWetAuto"), min:n("rWetMin",6), fromDay:n("rWetDay",5), time:v("rWetT").value||"20:00"},
@@ -570,21 +584,25 @@ function vHeute(){
   const feeds24=evsOf("feed",d24), bottles24=evsOf("bottle",d24);
   const fsec=feeds24.reduce((a,e)=>a+(e.L||0)+(e.R||0),0);
   const ml24=bottles24.reduce((a,e)=>a+(+e.ml||0),0);
-  const ad=ageDays(now), lt0=lebenstag(now), mn=mealNorm(now), wn=wetNorm(now), meals=feeds24.length+bottles24.length;
+  const ms24=mealsIn(d24), ns24=nachschlag(ms24), fm24=ms24.filter(m=>m.items.some(e=>e.type==="feed")).length;
+  const ad=ageDays(now), lt0=lebenstag(now), mn=mealNorm(now), wn=wetNorm(now), meals=ms24.length;
   const mealsTracked=S.events.some(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=now-2*864e5);
   const sMeals=mn&&mealsTracked ? (meals<mn.min-2?sv("o","deutlich weniger als "+mn.txt+" Mahlzeiten in 24 h ("+mn.when+")"):meals<mn.min?sv("y","Richtwert "+mn.when+": "+mn.txt+" Mahlzeiten in 24 h"):null) : null;
   const ivl=avgIntervalMs(d24), sIvl=lt0!=null&&lt0<=28&&ivl!=null&&ivl>3.5*36e5 ? sv("y","Ø Abstand über 3,5 h – im 1. Monat meist alle 1,5–3 h") : null;
   const wet24=evsOf("diaper",d24).filter(e=>e.wet).length, diaperTracked=S.events.some(e=>e.type==="diaper"&&e.start>=now-2*864e5);
   const sWet=diaperTracked&&wn ? (wn>=6&&wet24<4?sv("o","weniger als 4 nasse Windeln in 24 h"):wet24<wn?sv("y","Richtwert "+(lt0<=4?"an Lebenstag "+lt0:"")+" mind. "+wn+" nasse Windel"+(wn>1?"n":"")+" in 24 h"):null) : null;
-  const lt=lastOf("temp"), ltRecent=lt&&lt.start>=now-2*864e5, sT=ltRecent?sevTemp(lt.c,lt.start):null;
+  // Temperatur: letzte Messung immer zeigen. Ab 24 h gilt sie als alt: gelb „nochmal messen“, wenn sie auffällig war
+  // oder das Baby noch in den ersten 4 Wochen ist (Neugeborenenzeit); danach ist eine alte, normale Messung kein Hinweis mehr.
+  const lt=lastOf("temp"), ltRecent=!!lt, sTv=lt?sevTemp(lt.c,lt.start):null, ltDay=lt?tagWort(lt.start):"", ltOld=lt&&now-lt.start>=864e5;
+  const sT=!ltOld ? sTv : sTv ? sv("y","letzte Messung ("+ltDay+") war auffällig: "+sTv.why+" – nochmal messen") : (lt0!=null&&lt0<=28 ? sv("y","letzte Messung ist von "+ltDay+" – nochmal messen") : null);
   const tile=(x,inner)=>`<div class="${sevCls(x).trim()}"${sevTip(x)}>${inner}</div>`;
   h+=`<div class="card"><h2>LETZTE 24 STUNDEN</h2><div class="stat">
-    ${tile(sMeals,`Mahlzeiten<b>${meals}</b><span class="mute">${feeds24.length}× Brust${bottles24.length?" · "+bottles24.length+"× Flasche":""}${mn?" · Richtwert "+mn.txt:""}</span>`)}
-    <div>Stilldauer<b>${durMin(fsec)}</b><span class="mute">Ø ${feeds24.length?durMin(fsec/feeds24.length):"–"}</span></div>
+    ${tile(sMeals,`Mahlzeiten<b>${meals}</b><span class="mute">${feeds24.length}× Brust${bottles24.length?" · "+bottles24.length+"× Flasche":""}${ns24?` (${ns24}× Nachschlag)`:""}${mn?" · Richtwert "+mn.txt:""}</span>`)}
+    <div>Stilldauer<b>${durMin(fsec)}</b><span class="mute">Ø ${fm24?durMin(fsec/fm24):"–"} je Stillmahlzeit</span></div>
     ${tile(sIvl,`Ø Abstand<b>${avgInterval(d24)}</b><span class="mute">Beginn zu Beginn</span>`)}
     ${tile(sWet,`Nasse Windeln<b>${wet24}</b><span class="mute">${wn?"Richtwert ≥ "+wn+(lt0<=4?" (Tag "+lt0+")":""):"in 24 h"}</span>`)}
     <div>Flasche<b>${ml24} ml</b><span class="mute">${bottles24.length}×</span></div>
-    ${tile(sT,`Temperatur<b>${ltRecent?String(lt.c).replace(".",",")+" °C":"–"}</b><span class="mute">${ltRecent?fmtT(lt.start)+(sT?" · "+esc(sT.why):""):"letzte 48 h"}</span>`)}</div>${sMeals||sWet||sT?`<div class="mute" style="margin-top:8px">Farbige Werte weichen von gängigen Richtwerten ab – bei Sorge Hebamme oder Kinderarzt fragen.</div>`:""}</div>`;
+    ${tile(sT,`Temperatur<b>${ltRecent?String(lt.c).replace(".",",")+" °C":"–"}</b><span class="mute">${lt?(ltDay!=="heute"?ltDay+" ":"")+fmtT(lt.start)+(sTv&&!ltOld?" · "+esc(sTv.why):"")+(ltOld&&sT?" · nochmal messen?":""):"noch nicht gemessen"}</span>`)}</div>${sMeals||sWet||sT?`<div class="mute" style="margin-top:8px">Farbige Werte weichen von gängigen Richtwerten ab – bei Sorge Hebamme oder Kinderarzt fragen.</div>`:""}</div>`;
   // Gewicht
   const g=lastGrowth("weight"); const bw=num(S.child.bw);
   if(g||bw){ h+=`<div class="card"><h2>GEWICHT</h2>`;
@@ -611,9 +629,9 @@ function tickDaily(i,on){ const k=dayKey(Date.now()); S.daily[k]=S.daily[k]||{};
   if(on) S.daily[k][it]=Date.now(); else delete S.daily[k][it]; save(); render(); }
 function sleepSec(from,to){ let t=0; for(const e of S.events) if(e.type==="sleep"&&e.end){ const a=Math.max(e.start,from), b=Math.min(e.end,to); if(b>a) t+=b-a; }
   if(S.active.sleep){ const a=Math.max(S.active.sleep,from); if(to>a) t+=to-a; } return t; }
-function avgIntervalMs(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=from).map(e=>e.start);
+function avgIntervalMs(from){ const f=mealsIn(from).map(m=>m.start);
   return f.length<2 ? null : (Math.max(...f)-Math.min(...f))/(f.length-1); }
-function avgInterval(from){ const f=S.events.filter(e=>(e.type==="feed"||e.type==="bottle")&&e.start>=from).map(e=>e.start);
+function avgInterval(from){ const f=mealsIn(from).map(m=>m.start);
   if(f.length<2) return "–"; return durMin((Math.max(...f)-Math.min(...f))/(f.length-1)/1000); }
 function lastGrowth(field){ for(let i=S.events.length-1;i>=0;i--){ const e=S.events[i]; if(e.type==="growth"&&e[field]) return e; } return null; }
 function quickDiaper(w,s){ addEvent({type:"diaper",start:Date.now(),wet:!!w,stool:!!s}); render(); }
@@ -633,8 +651,8 @@ function vlItems(evs, heads){ let h="", last=""; for(const e of evs){ const dk=d
 function vlSum(evs, days){ // kurze Zusammenfassung; bei days>1 Durchschnitt pro Tag
   const c=t=>evs.filter(e=>e.type===t), f=c("feed"), b=c("bottle"), dz=c("diaper"), sl=c("sleep").filter(e=>e.end), t=c("temp").map(e=>num(e.c)).filter(v=>v!=null);
   const per=v=>days>1 ? String(Math.round(v/days*10)/10).replace(".",",") : v, out=[];
-  if(f.length||b.length){ const ml=b.reduce((a,e)=>a+(+e.ml||0),0), fs=f.reduce((a,e)=>a+(e.L||0)+(e.R||0),0);
-    out.push(`🍼 ${per(f.length+b.length)}× Mahlzeit${f.length&&b.length?` (${per(f.length)}× Brust · ${per(b.length)}× Fl.)`:""}${f.length?` · Ø ${durMin(fs/f.length)}`:""}${ml?` · ${days>1?Math.round(ml/days):ml} ml`:""}`); }
+  if(f.length||b.length){ const ml=b.reduce((a,e)=>a+(+e.ml||0),0), fs=f.reduce((a,e)=>a+(e.L||0)+(e.R||0),0), mm=mealsOf(evs), sm=mm.filter(m=>m.items.some(e=>e.type==="feed")).length;
+    out.push(`🍼 ${per(mm.length)}× Mahlzeit${f.length&&b.length?` (${per(f.length)}× Brust · ${per(b.length)}× Fl.)`:""}${sm?` · Ø ${durMin(fs/sm)}`:""}${ml?` · ${days>1?Math.round(ml/days):ml} ml`:""}`); }
   if(c("pump").length){ const ml=c("pump").reduce((a,e)=>a+(+e.mlL||0)+(+e.mlR||0),0); out.push(`🥛 ${per(c("pump").length)}× abgepumpt${ml?" · "+(days>1?Math.round(ml/days):ml)+" ml":""}`); }
   if(dz.length) out.push(`🧷 ${per(dz.filter(e=>e.wet).length)}× nass · ${per(dz.filter(e=>e.stool).length)}× Stuhl`);
   if(sl.length){ const sec=sl.reduce((a,e)=>a+(e.end-e.start)/1000,0); out.push(`😴 ${durMin(sec/days)} Schlaf`); }
@@ -735,7 +753,7 @@ function niceStep(r){ const p=Math.pow(10,Math.floor(Math.log10(r))); const f=r/
 function vStatistik(){
   const days=[]; const today=startOfDay(Date.now());
   for(let i=6;i>=0;i--){ const a=today-i*864e5, b=a+864e5; const f=evsOf("feed",a,b), bo=evsOf("bottle",a,b), dz=evsOf("diaper",a,b);
-    days.push({lab:new Date(a).toLocaleDateString("de-DE",{weekday:"short"}), meals:f.length+bo.length, fmin:f.reduce((s,e)=>s+(e.L||0)+(e.R||0),0)/60,
+    days.push({lab:new Date(a).toLocaleDateString("de-DE",{weekday:"short"}), meals:mealsIn(a,b).length, fmin:f.reduce((s,e)=>s+(e.L||0)+(e.R||0),0)/60,
       L:f.reduce((s,e)=>s+(e.L||0),0)/60, R:f.reduce((s,e)=>s+(e.R||0),0)/60, ml:bo.reduce((s,e)=>s+(+e.ml||0),0),
       wet:dz.filter(e=>e.wet).length, stool:dz.filter(e=>e.stool).length, sleep:sleepSec(a,Math.min(b,Date.now()))/36e5}); }
   const tot=k=>days.reduce((s,d)=>s+d[k],0);
@@ -744,8 +762,8 @@ function vStatistik(){
   <div class="card"><h2>WINDELN / TAG · nass / Stuhl</h2>${bars(days,["wet","stool"])}</div>
   <div class="card"><h2>SCHLAF / TAG (STD)</h2>${bars(days,"sleep",1)}</div>`;
   if(tot("ml")) h+=`<div class="card"><h2>FLÄSCHCHEN / TAG (ML)</h2>${bars(days,"ml")}</div>`;
-  const f30=evsOf("feed",Date.now()-30*864e5);
-  h+=`<div class="card"><h2>STILLEN, LETZTE 30 TAGE</h2><div class="stat"><div>Mahlzeiten<b>${f30.length}</b></div><div>Ø Dauer<b>${f30.length?durMin(f30.reduce((s,e)=>s+(e.L||0)+(e.R||0),0)/f30.length):"–"}</b></div></div></div>`;
+  const f30=evsOf("feed",Date.now()-30*864e5), m30=mealsIn(Date.now()-30*864e5), sm30=m30.filter(m=>m.items.some(e=>e.type==="feed")).length;
+  h+=`<div class="card"><h2>STILLEN, LETZTE 30 TAGE</h2><div class="stat"><div>Mahlzeiten<b>${m30.length}</b><span class="mute">davon ${sm30} mit Stillen</span></div><div>Ø Stilldauer<b>${sm30?durMin(f30.reduce((s,e)=>s+(e.L||0)+(e.R||0),0)/sm30):"–"}</b><span class="mute">je Stillmahlzeit</span></div></div></div>`;
   return h;
 }
 function bars(days,keys,dec){ keys=Array.isArray(keys)?keys:[keys]; const W=340,H=130,pb=20,pt=14; const bw=(W-10)/days.length;
