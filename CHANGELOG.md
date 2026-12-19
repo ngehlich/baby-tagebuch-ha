@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.9.1
+
+- Fläschchen-Timer direkt im bestehenden Knopf „🍼 Fläschchen“: er zeigt die laufende Zeit (⏸ bei Pause), kein Zusatzblock mehr. Beim Beenden öffnet sich das gewohnte Fläschchen-Fenster (plus „Verwerfen“); die Trinkdauer wird still mitgespeichert
+
 ## 1.9.0
 
 - Fläschchen-Timer: „🍼 Fläschchen“ kurz tippen startet, nochmal kurz tippen = fertig (fragt nach ml, vorausgefüllt mit der letzten Menge), lange drücken = Pause/weiter. Ohne laufenden Timer öffnet langes Drücken das Nachtragen
