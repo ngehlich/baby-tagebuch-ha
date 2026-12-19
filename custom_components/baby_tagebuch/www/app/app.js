@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.8.1 – Offline-App */
+/* Baby-Tagebuch 1.9.0 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -418,7 +418,7 @@ function evDesc(e){
   switch(e.type){
     case "feed": { const parts=[]; if(e.L) parts.push("L "+durMin(e.L)); if(e.R) parts.push("R "+durMin(e.R));
       return "Stillen · "+(parts.join(" · ")||"–")+(e.note?" · "+esc(e.note):""); }
-    case "bottle": return "Fläschchen · "+(e.ml??"?")+" ml"+(e.kind?" · "+esc(e.kind):"");
+    case "bottle": return "Fläschchen · "+(e.ml??"?")+" ml"+(e.kind?" · "+esc(e.kind):"")+(e.dur?" · "+durMin(e.dur):"");
     case "pump": return "Abgepumpt · "+((+e.mlL||0)+(+e.mlR||0))+" ml"+(e.mlL||e.mlR?" (L "+(e.mlL||0)+" / R "+(e.mlR||0)+")":"");
     case "diaper": { const a=[]; if(e.wet) a.push("nass"); if(e.stool) a.push("Stuhl"+(e.color?" ("+STOOL[e.color]+")":""));
       return "Windel · "+(a.join(" + ")||"trocken"); }
@@ -457,6 +457,31 @@ function feedStop(){ const f=S.active.feed; if(!f) return; const cur=f.segs[f.se
   S.active.feed=null; save(); render(); }
 function feedCancel(){ if(confirm("Laufendes Stillen verwerfen?")){ S.active.feed=null; save(); render(); } }
 function nextSide(){ const l=lastOf("feed"); if(!l) return null; return (l.last||(l.R&&!l.L?"R":"L"))==="L"?"R":"L"; }
+function bottleBtn(big){ const b=S.active.bottle, run=bottleRunning();
+  const lbl = !b ? "🍼 Fläschchen" : "⏹ Fläschchen fertig";
+  return `<button class="b ${big?"pri":"sm"}" onpointerdown="bpDown(event)" onpointerup="bpUp()" onpointerleave="bpUp()" onpointercancel="bpUp()" oncontextmenu="event.preventDefault()" onclick="bpClick(event)" title="kurz: Start/Stopp · lang: ${b?"Pause":"nachtragen"}" style="touch-action:manipulation;-webkit-user-select:none;user-select:none">${lbl}</button>`; }
+/* ===== Fläschchen-Timer: kurz tippen = Start/Stopp (Stopp öffnet ml-Eingabe), lange drücken = Pause/Weiter
+   (ohne laufenden Timer: lange drücken = Fläschchen nachtragen) ===== */
+function bottleSec(b){ const now=Date.now(); return b.segs.reduce((a,s)=>a+((s.end||now)-s.start)/1000,0); }
+function bottleRunning(){ const b=S.active.bottle; return !!(b && b.segs.length && !b.segs[b.segs.length-1].end); }
+let bpT=null, bpFired=false, bpUpTs=0;
+function bpDown(ev){ clearTimeout(bpT); bpFired=false; bpT=setTimeout(()=>{ bpT=null; bpFired=true; if(navigator.vibrate) try{navigator.vibrate(30);}catch(e){}
+  if(S.active.bottle) bottlePause(); else sheetBottle(); }, 550); }
+function bpUp(){ if(bpT){ clearTimeout(bpT); bpT=null; } bpUpTs=Date.now(); }
+// nur der Klick direkt nach einem langen Druck wird verschluckt (Android schickt ihn manchmal, manchmal nicht)
+function bpClick(ev){ if(bpFired && Date.now()-bpUpTs<700){ bpFired=false; ev.preventDefault(); return; } bpFired=false; bottleTap(); }
+function bottleTap(){ const b=S.active.bottle;
+  if(!b){ S.active.bottle={segs:[{start:Date.now(),end:null}]};
+    if(S.active.sleep){ const a=S.active.sleep, e=Date.now(); S.active.sleep=null; addEvent({type:"sleep",start:a,end:e}); toast("Schlaf beendet nach "+durMin((e-a)/1000)); }
+    save(); render(); return; }
+  bottleStop(); }
+function bottlePause(){ const b=S.active.bottle; if(!b) return; const cur=b.segs[b.segs.length-1];
+  if(cur && !cur.end){ cur.end=Date.now(); toast("Fläschchen pausiert – lange drücken zum Weitermachen"); } else { b.segs.push({start:Date.now(),end:null}); toast("Fläschchen läuft weiter"); }
+  save(); render(); }
+function bottleStop(){ const b=S.active.bottle; if(!b) return; const cur=b.segs[b.segs.length-1]; if(cur && !cur.end) cur.end=Date.now();
+  save(); render(); const lb=lastOf("bottle");
+  sheetNew("bottle", {start:b.segs[0].start, end:cur.end, dur:Math.round(bottleSec(b)), fromTimer:true, ml:lb?lb.ml:null, kind:lb?lb.kind:undefined}, "Fläschchen fertig – wie viel?"); }
+function bottleCancel(){ if(confirm("Laufendes Fläschchen verwerfen?")){ S.active.bottle=null; save(); render(); } }
 function sleepToggle(){ if(S.active.sleep){ addEvent({type:"sleep",start:S.active.sleep,end:Date.now()}); S.active.sleep=null; }
   else S.active.sleep=Date.now(); save(); render(); }
 
@@ -474,7 +499,7 @@ function render(){
   else if(view==="mehr"){ loadTargets(); loadShares(); }
   else if(view==="heute" && now-SHARES_T > 10*6e4){ SHARES_T = now; loadShares(); }
   clearInterval(tick);
-  if(view==="heute" && (S.active.feed||S.active.sleep)) tick=setInterval(updTimers,1000);
+  if(view==="heute" && (S.active.feed||S.active.sleep||bottleRunning())) tick=setInterval(updTimers,1000);
 }
 /* ===== Gast-Ansicht (nur lesen) ===== */
 const RO_OK = /^(setFilter|growthRange)/;
@@ -543,6 +568,7 @@ function korrText(ts){ const y=refAgeYears(ts); if(y==null) return ""; const d=M
 function updTimers(){
   const f=S.active.feed; if(f){ const {L,R}=feedSides(f); const el=$("#fTot"); if(el){ el.textContent=dur(L+R); $("#fL").textContent=dur(L); $("#fR").textContent=dur(R);} }
   if(S.active.sleep){ const el=$("#sTot"); if(el) el.textContent=dur((Date.now()-S.active.sleep)/1000); }
+  if(S.active.bottle){ const el=$("#bTot"); if(el) el.textContent=dur(bottleSec(S.active.bottle)); }
 }
 function setupHint(){ return !S.child.birth||!S.child.sex ? `<div class="warnbox">Bitte zuerst unter <b>Mehr → Kind</b> Geburtsdatum, Geschlecht und SSW eintragen – sonst gibt es keine Perzentilen und U-Termine. <button class="b sm" onclick="go('mehr')">Jetzt eintragen</button></div>`:""; }
 function migrateHint(){ const d=!S.settings.migrated&&oldLocalData(); return d?`<div class="okbox">Auf diesem Gerät liegen noch ${d.events.length} Einträge aus der Offline-Version. <div class="row" style="margin-top:8px"><button class="b sm pri" onclick="migrateOld()">Übernehmen</button><button class="b sm" onclick="skipMigrate()">Nein danke</button></div></div>`:""; }
@@ -567,8 +593,12 @@ function vHeute(){
   } else {
     h+=`<div class="mute" ${lf?mk("e:"+lf.id):""}>${lf?"Zuletzt "+ago(lf.end||lf.start)+" ("+fmtT(lf.start)+")"+(ns?" · nächste Seite: <b>"+(ns==="L"?"links":"rechts")+"</b>":""):"Noch keine Mahlzeit eingetragen"}</div>
     <div class="row" style="margin-top:10px"><button class="b L" onclick="feedStart('L')">${ns==="L"?"▶ ":""}Links starten</button><button class="b R" onclick="feedStart('R')">${ns==="R"?"▶ ":""}Rechts starten</button></div>
-    <div class="row" style="margin-top:8px"><button class="b sm" onclick="sheetFeedManual()">+ nachtragen</button><button class="b sm" onclick="sheetBottle()">🍼 Fläschchen</button><button class="b sm" onclick="sheetPump()">🥛 Abpumpen</button></div>`;
+    <div class="row" style="margin-top:8px"><button class="b sm" onclick="sheetFeedManual()">+ nachtragen</button>${S.active.bottle?"":bottleBtn()}<button class="b sm" onclick="sheetPump()">🥛 Abpumpen</button></div>`;
   }
+  if(S.active.bottle){ const b=S.active.bottle, run=bottleRunning();
+    h+=`<div class="bottlerun"><span>🍼 Fläschchen ${run?"läuft":"pausiert"}</span><b id="bTot">${dur(bottleSec(b))}</b></div>
+    <div class="row" style="margin-top:6px">${bottleBtn(true)}</div>
+    <div class="mute" style="text-align:center;margin-top:4px">kurz tippen: fertig · lange drücken: ${run?"Pause":"weiter"} · <a href="#" onclick="event.preventDefault();bottleCancel()">verwerfen</a></div>`; }
   h+=`</div>`;
   // Windel
   const dz=evsOf("diaper",sod); const wet=dz.filter(e=>e.wet).length, st=dz.filter(e=>e.stool).length;
@@ -853,9 +883,11 @@ $("#importFile").addEventListener("change", ev=>{ const f=ev.target.files[0]; if
 function wipe(){ if(confirm("Wirklich ALLE Daten löschen – auf allen Geräten?") && confirm("Sicher? Das lässt sich nicht rückgängig machen (außer mit einer Sicherung).")){ S=DEF(); save(); render(); } }
 
 /* ===== Eingabe-Dialoge ===== */
-function openSheet(html){ $("#sheet").innerHTML=html; $("#sheetBg").classList.add("open"); }
+let sheetOpenedAt=0;
+function openSheet(html){ $("#sheet").innerHTML=html; $("#sheetBg").classList.add("open"); sheetOpenedAt=Date.now(); }
 function closeSheet(){ $("#sheetBg").classList.remove("open"); }
-$("#sheetBg").addEventListener("click",e=>{ if(e.target.id==="sheetBg") closeSheet(); });
+// Klick direkt nach dem Öffnen (Finger noch vom langen Drücken auf dem Hintergrund) schließt nicht
+$("#sheetBg").addEventListener("click",e=>{ if(e.target.id==="sheetBg" && Date.now()-sheetOpenedAt>700) closeSheet(); });
 const timeField = (ts,id="fStart",lab="Zeitpunkt") => `<label>${lab}</label><input id="${id}" type="datetime-local" value="${toInput(ts)}">`;
 const btns = (saveFn, delId) => `<div class="row" style="margin-top:14px">${delId?`<button class="b danger" onclick="delEvent('${delId}')">Löschen</button>`:""}<button class="b" onclick="closeSheet()">Abbrechen</button><button class="b pri" onclick="${saveFn}">Speichern</button></div>`;
 function readStart(){ const t=fromInput($("#fStart").value); if(!isFinite(t)){ alert("Bitte Zeitpunkt angeben."); return null; } return t; }
@@ -864,7 +896,7 @@ function formFields(e){
   switch(e.type){
     case "feed": return timeField(e.start,"fStart","Beginn")+`<label>Minuten links · rechts</label><div class="row"><input id="fL" inputmode="decimal" value="${e.L?+(e.L/60).toFixed(1):""}"><input id="fR" inputmode="decimal" value="${e.R?+(e.R/60).toFixed(1):""}"></div>
       <label>Zuletzt angelegt</label><select id="fLast"><option value="L" ${e.last==="L"?"selected":""}>links</option><option value="R" ${e.last==="R"?"selected":""}>rechts</option></select><label>Notiz</label><input id="fNote" value="${esc(e.note)}">`;
-    case "bottle": return timeField(e.start)+`<label>Menge (ml)</label><input id="fMl" inputmode="numeric" value="${esc(e.ml)}"><label>Inhalt</label><select id="fKind">${["Muttermilch","Pre-Nahrung","1er-Nahrung","Sonstiges"].map(k=>`<option ${e.kind===k?"selected":""}>${k}</option>`).join("")}</select>`;
+    case "bottle": return timeField(e.start)+`<label>Menge (ml)</label><input id="fMl" inputmode="numeric" value="${esc(e.ml)}"><label>Trinkdauer (min, optional)</label><input id="fBDur" inputmode="numeric" value="${e.dur?Math.round(e.dur/60):""}"><label>Inhalt</label><select id="fKind">${["Muttermilch","Pre-Nahrung","1er-Nahrung","Sonstiges"].map(k=>`<option ${e.kind===k?"selected":""}>${k}</option>`).join("")}</select>`;
     case "pump": return timeField(e.start)+`<label>ml links · rechts</label><div class="row"><input id="fMlL" inputmode="numeric" value="${esc(e.mlL)}"><input id="fMlR" inputmode="numeric" value="${esc(e.mlR)}"></div>`;
     case "diaper": return timeField(e.start)+`<label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" id="fWet" ${e.wet?"checked":""}> nass</label><label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px"><input type="checkbox" id="fStool" ${e.stool?"checked":""}> Stuhl</label>
       <label>Stuhlfarbe</label><select id="fColor" onchange="colorAlert()"><option value="">–</option>${Object.entries(STOOL).map(([k,v])=>`<option value="${k}" ${e.color===k?"selected":""}>${v}</option>`).join("")}</select><div id="colorAlert"></div>`;
@@ -881,7 +913,10 @@ function readForm(e){
   const v=id=>$("#"+id).value.trim();
   switch(e.type){
     case "feed": { const L=num(v("fL"))||0, R=num(v("fR"))||0; e.L=Math.round(L*60); e.R=Math.round(R*60); e.end=e.start+(e.L+e.R)*1000; e.last=v("fLast"); e.note=v("fNote"); break; }
-    case "bottle": e.ml=num(v("fMl")); e.kind=v("fKind"); break;
+    case "bottle": { e.ml=num(v("fMl")); e.kind=v("fKind"); const m=num(v("fBDur"));
+      if(m!=null&&m>0){ const nd=Math.round(m*60); // Ende vom Timer (mit Pausen) behalten, außer die Dauer wurde geändert
+        if(e.end==null || Math.round((e.dur||0)/60)!==Math.round(m) || e.end<e.start) e.end=e.start+nd*1000; if(Math.round((e.dur||0)/60)!==Math.round(m)) e.dur=nd; }
+      else { delete e.dur; delete e.end; } break; }
     case "pump": e.mlL=num(v("fMlL")); e.mlR=num(v("fMlR")); break;
     case "diaper": e.wet=$("#fWet").checked; e.stool=$("#fStool").checked; e.color=v("fColor"); if(e.color) e.stool=true; break;
     case "sleep": { const en=fromInput(v("fEnd")); if(!isFinite(en)||en<=e.start){ alert("Ende muss nach dem Beginn liegen."); return false; } e.end=en; break; }
@@ -898,7 +933,9 @@ function readForm(e){
 let draft=null;
 function sheetNew(type, init={}, title){ draft=Object.assign({type,start:Date.now()},init);
   openSheet(`<h3>${TYPES[type].ic} ${title||TYPES[type].n}</h3>${formFields(draft)}${btns("saveDraft()")}`); if(type==="diaper") colorAlert(); }
-function saveDraft(){ if(!readForm(draft)) return; const e=draft; addEvent(e); closeSheet(); render(); afterSave(e); }
+function saveDraft(){ if(!readForm(draft)) return; const e=draft;
+  if(e.fromTimer){ delete e.fromTimer; S.active.bottle=null; if(e.end!=null && e.end<e.start) e.end=e.start; }
+  addEvent(e); closeSheet(); render(); afterSave(e); }
 function afterSave(e){
   if(e.type==="temp" && e.c>=38){ const ad=ageDays(e.start); setTimeout(()=>alert(ad!=null&&ad<91?"Fieber (≥ 38 °C) bei einem Säugling unter 3 Monaten: bitte umgehend ärztlich abklären.":"Fieber ≥ 38 °C eingetragen. Bei Trinkschwäche, Teilnahmslosigkeit oder Sorgen ärztlich abklären."),50); }
   if(e.type==="diaper" && STOOL_ALERT[e.color]) setTimeout(()=>alert(STOOL_ALERT[e.color]),50);

@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.9.0
+
+- Fläschchen-Timer: „🍼 Fläschchen“ kurz tippen startet, nochmal kurz tippen = fertig (fragt nach ml, vorausgefüllt mit der letzten Menge), lange drücken = Pause/weiter. Ohne laufenden Timer öffnet langes Drücken das Nachtragen
+- Trinkdauer wird beim Fläschchen gespeichert und angezeigt (auch nachträglich eintragbar); Ende zählt für das Zusammenfassen von Mahlzeiten
+- Fläschchen starten beendet einen laufenden Schlaf (wie beim Stillen)
+- Dialoge schließen nicht mehr versehentlich, wenn der Finger nach langem Drücken losgelassen wird
+
 ## 1.8.1
 
 - Verlauf: eine Mahlzeit aus mehreren Einheiten (z. B. Stillen, erneut anlegen, Fläschchen) erscheint als eine Blase mit Zeitraum und Summe, die Einheiten darunter (weiter einzeln bearbeitbar)

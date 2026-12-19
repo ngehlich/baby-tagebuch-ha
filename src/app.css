@@ -105,3 +105,6 @@ body.night .sev-y{--sev:#c9a227}body.night .sev-o{--sev:#e07b2a}body.night .sev-
 .meal .mealh .d{flex:1}.meal .mealh .ic{font-size:20px}
 .meal .mealb{margin-left:22px}
 .meal .mealb .item{padding:7px 10px;font-size:15px}
+
+.bottlerun{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--chip)}
+.bottlerun b{font-size:22px;font-variant-numeric:tabular-nums}
