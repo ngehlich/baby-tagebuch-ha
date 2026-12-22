@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.9.2
+
+- Eigenes Icon: Home Assistant zeigt es unter „Geräte & Dienste“ und im Marketplace statt des Platzhalters (ab Home Assistant 2026.3)
+
 ## 1.9.1
 
 - Fläschchen-Timer direkt im bestehenden Knopf „🍼 Fläschchen“: er zeigt die laufende Zeit (⏸ bei Pause), kein Zusatzblock mehr. Beim Beenden öffnet sich das gewohnte Fläschchen-Fenster (plus „Verwerfen“); die Trinkdauer wird still mitgespeichert
