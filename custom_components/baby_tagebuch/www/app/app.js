@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.9.1 – Offline-App */
+/* Baby-Tagebuch 1.9.2 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
