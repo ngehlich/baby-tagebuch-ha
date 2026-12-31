@@ -1,5 +1,11 @@
 # Änderungen
 
+
+## 1.9.3
+
+- Mahlzeiten: eine Mahlzeit dauert höchstens 60 min ab Beginn (einstellbar), danach beginnt die nächste – Clusterfeeding wird nicht mehr zu einer stundenlangen „Mahlzeit“ verkettet. Gilt auch für die Erinnerung „Mahlzeit fällig“
+- Fläschchen: Trinkdauer unter 1 min (z. B. Knopf zweimal schnell getippt) wird nicht gespeichert und „0 min“ nicht mehr angezeigt
+
 ## 1.9.2
 
 - Eigenes Icon: Home Assistant zeigt es unter „Geräte & Dienste“ und im Marketplace statt des Platzhalters (ab Home Assistant 2026.3)

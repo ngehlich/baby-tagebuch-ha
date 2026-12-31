@@ -1,4 +1,4 @@
-/* Baby-Tagebuch 1.9.2 – Offline-App */
+/* Baby-Tagebuch 1.9.3 – Offline-App */
 
 "use strict";
 /* ===== Referenzdaten =====
@@ -255,14 +255,16 @@ function sevEvent(e){
   return null; }
 
 /* ===== Erinnerungen ===== */
-const REM_DEF = {targets:[], mealGap:{min:30}, meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,auto:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}, templow:{on:true,below:36.5,min:30}};
+const REM_DEF = {targets:[], mealGap:{min:30,max:60}, meal:{on:true,h:3}, feedlong:{on:true,min:45}, daily:{on:true,time:"10:00"}, wet:{on:true,auto:true,min:6,fromDay:5,time:"20:00"}, temp:{on:true,from:37.6,min:60}, templow:{on:true,below:36.5,min:30}};
 /* Mahlzeiten zusammenfassen: beginnt eine Mahlzeit weniger als 30 min nach dem Ende der vorigen, zählt sie mit
    (Kent et al., Pediatrics 2006;117:e387 – „Meal“ = gepaarte/gehäufte Stillmahlzeiten mit < 30 min Pause; nach Hörnell et al.).
    Wir wenden das auch auf eine Flasche direkt nach dem Stillen an. Einträge bleiben einzeln, nur die Zählung ändert sich. */
 function mealGapMs(){ const g = num((S.rem && S.rem.mealGap || {}).min); return (g==null ? 30 : g) * 6e4; }
-function mealsOf(evs){ const l = evs.filter(e=>e.type==="feed"||e.type==="bottle").slice().sort((a,b)=>a.start-b.start), out = [], gap = mealGapMs();
+// Obergrenze: eine Mahlzeit dauert höchstens so lange ab ihrem Beginn (sonst würde Clusterfeeding endlos verkettet)
+function mealMaxMs(){ const g = num((S.rem && S.rem.mealGap || {}).max); return (g==null ? 60 : g) * 6e4; }
+function mealsOf(evs){ const l = evs.filter(e=>e.type==="feed"||e.type==="bottle").slice().sort((a,b)=>a.start-b.start), out = [], gap = mealGapMs(), mx = mealMaxMs();
   for(const e of l){ const end = e.end||e.start, m = out[out.length-1];
-    if(m && e.start - m.end < gap){ m.items.push(e); if(end > m.end) m.end = end; } else out.push({start:e.start, end, items:[e]}); }
+    if(m && e.start - m.end < gap && e.start - m.start < mx){ m.items.push(e); if(end > m.end) m.end = end; } else out.push({start:e.start, end, items:[e]}); }
   return out; }
 function mealsIn(a, b){ // Mahlzeiten, die im Zeitraum beginnen; Nachbarn davor werden mit betrachtet
   const all = mealsOf(S.events.filter(e=>(e.type==="feed"||e.type==="bottle") && e.start>=a-6*36e5 && e.start<(b??Infinity)));
@@ -293,7 +295,7 @@ function remCard(){ const c = remCfg();
   return `<div class="card"><h2>ERINNERUNGEN (PUSH)</h2>
   <label>Push an diese Handys (Home-Assistant-App)</label><div id="remTargets">${remTargetsHtml(c.targets)}</div>
   ${c.targets.length?"":`<div class="sevbox sev-y">Noch kein Handy gewählt – Erinnerungen erscheinen dann nur hier in der App.</div>`}
-  <div class="remrow"><span style="margin-left:0">Als <b>eine</b> Mahlzeit zählen, wenn die nächste weniger als ${inp("rMealGap",c.mealGap.min,48)} min nach dem Ende beginnt (z. B. Flasche direkt nach dem Stillen, zweite Seite, erneutes Anlegen)<br><span class="mute">Startwert 30 min wie in der Stillforschung (Kent et al., Pediatrics 2006). Die Einträge bleiben einzeln, nur die Zählung ändert sich. 0 = nie zusammenfassen.</span></span></div>
+  <div class="remrow"><span style="margin-left:0">Als <b>eine</b> Mahlzeit zählen, wenn die nächste weniger als ${inp("rMealGap",c.mealGap.min,48)} min nach dem Ende beginnt (z. B. Flasche direkt nach dem Stillen, zweite Seite, erneutes Anlegen) – eine Mahlzeit dauert aber höchstens ${inp("rMealMax",c.mealGap.max??60,48)} min ab Beginn, danach beginnt die nächste (wichtig bei Clusterfeeding)<br><span class="mute">Startwert 30 min wie in der Stillforschung (Kent et al., Pediatrics 2006); die 60 min Obergrenze sind ein praktischer Wert ohne feste Quelle. Die Einträge bleiben einzeln, nur die Zählung ändert sich. 0 = nie zusammenfassen.</span></span></div>
   ${row("rMeal",c.meal.on,`Mahlzeit fällig nach ${inp("rMealH",String(c.meal.h).replace(".",","),48)} h`,`Startwert 3 h: im 1. Monat 8–12× in 24 h, etwa alle 1,5–3 h; mit 1–2 Monaten 7–9× (KidsHealth/Nemours, CDC)${(()=>{ const t = lebenstag(Date.now()); return t>28 && t<=61 ? " – jetzt im 2. Monat: 7–9× in 24 h entspricht etwa alle 3–3,5 h" : t>61 ? " – nach 2 Monaten gibt es keine feste Zahl mehr, gestillt wird nach Bedarf" : ""; })()}`)}
   ${row("rFeed",c.feedlong.on,`Still-Timer läuft länger als ${inp("rFeedMin",c.feedlong.min,56)} min`,"Startwert 45 min: eine Stillmahlzeit dauert meist 10–45 min")}
   ${row("rDaily",c.daily.on,`Tägliche Gaben um ${inp("rDailyT",c.daily.time,96,"time")}, falls nicht abgehakt`,"z. B. Vitamin D – täglich im 1. Lebensjahr (DGKJ)")}
@@ -309,7 +311,7 @@ async function loadTargets(){ const api = window.__babyApi; if(!api || !api.call
     const s = document.getElementById("remSent"); if(s && REM_SENT.length) s.innerHTML = "Zuletzt verschickt:<br>"+REM_SENT.map(x=>when(x.t)+" – "+esc(x.msg)).join("<br>");
   }catch(e){ console.warn("Baby-Tagebuch: Push-Ziele", e); } }
 function saveRem(){ const v = id => document.getElementById(id), n = (id,d) => num(v(id).value) ?? d, on = id => v(id).checked;
-  S.rem = {targets:[...document.querySelectorAll(".remT:checked")].map(x=>x.value), mealGap:{min:Math.max(0, Math.min(120, n("rMealGap",30)))},
+  S.rem = {targets:[...document.querySelectorAll(".remT:checked")].map(x=>x.value), mealGap:{min:Math.max(0, Math.min(120, n("rMealGap",30))), max:Math.max(15, Math.min(240, n("rMealMax",60)))},
     meal:{on:on("rMeal"), h:n("rMealH",3)}, feedlong:{on:on("rFeed"), min:n("rFeedMin",45)},
     daily:{on:on("rDaily"), time:v("rDailyT").value||"10:00"},
     wet:{on:on("rWet"), auto:on("rWetAuto"), min:n("rWetMin",6), fromDay:n("rWetDay",5), time:v("rWetT").value||"20:00"},
@@ -418,7 +420,7 @@ function evDesc(e){
   switch(e.type){
     case "feed": { const parts=[]; if(e.L) parts.push("L "+durMin(e.L)); if(e.R) parts.push("R "+durMin(e.R));
       return "Stillen · "+(parts.join(" · ")||"–")+(e.note?" · "+esc(e.note):""); }
-    case "bottle": return "Fläschchen · "+(e.ml??"?")+" ml"+(e.kind?" · "+esc(e.kind):"")+(e.dur?" · "+durMin(e.dur):"");
+    case "bottle": return "Fläschchen · "+(e.ml??"?")+" ml"+(e.kind?" · "+esc(e.kind):"")+(e.dur>=60?" · "+durMin(e.dur):"");
     case "pump": return "Abgepumpt · "+((+e.mlL||0)+(+e.mlR||0))+" ml"+(e.mlL||e.mlR?" (L "+(e.mlL||0)+" / R "+(e.mlR||0)+")":"");
     case "diaper": { const a=[]; if(e.wet) a.push("nass"); if(e.stool) a.push("Stuhl"+(e.color?" ("+STOOL[e.color]+")":""));
       return "Windel · "+(a.join(" + ")||"trocken"); }
@@ -479,7 +481,8 @@ function bottlePause(){ const b=S.active.bottle; if(!b) return; const cur=b.segs
   if(cur && !cur.end){ cur.end=Date.now(); toast("Fläschchen pausiert – lange drücken zum Weitermachen"); } else { b.segs.push({start:Date.now(),end:null}); toast("Fläschchen läuft weiter"); }
   save(); render(); }
 function bottleStop(){ const b=S.active.bottle; if(!b) return; const cur=b.segs[b.segs.length-1]; if(cur && !cur.end) cur.end=Date.now();
-  save(); render(); sheetNew("bottle", {kind:"Muttermilch", start:b.segs[0].start, end:cur.end, dur:Math.round(bottleSec(b)), fromTimer:true}); }
+  save(); render(); const sec=Math.round(bottleSec(b)); // unter 1 min (z. B. zweimal schnell getippt) keine Trinkdauer speichern
+  sheetNew("bottle", Object.assign({kind:"Muttermilch", start:b.segs[0].start, fromTimer:true}, sec>=60 ? {end:cur.end, dur:sec} : {})); }
 function bottleCancel(){ if(confirm("Laufendes Fläschchen verwerfen?")){ S.active.bottle=null; save(); render(); } }
 function sleepToggle(){ if(S.active.sleep){ addEvent({type:"sleep",start:S.active.sleep,end:Date.now()}); S.active.sleep=null; }
   else S.active.sleep=Date.now(); save(); render(); }
